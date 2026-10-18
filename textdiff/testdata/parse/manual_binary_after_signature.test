@@ -1,0 +1,12 @@
+A binary diff line after a git format-patch signature.
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@
+-x
++y
+-- 
+2.45
+Binary files c and d differ
+-- error --
+line 8: patch after signature

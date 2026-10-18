@@ -1,0 +1,33 @@
+Lenient mode parses a binary diff between two text files.
+-- x --
+a
+-- y --
+b
+-- x3 --
+c
+-- y3 --
+d
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@
+-a
++b
+Binary files a/x and b/x differ
+--- c
++++ d
+@@ -1 +1 @@
+-c
++d
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"
+
+X: "a/x"
+Y: "b/x"
+Binary: "true"
+
+X: "c"
+Y: "d"

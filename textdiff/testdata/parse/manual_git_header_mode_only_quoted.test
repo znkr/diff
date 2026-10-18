@@ -1,0 +1,10 @@
+Mode-only git diff with C-quoted filenames.
+-- diff --
+diff --git "a/f\t1" "b/f\t1"
+old mode 100644
+new mode 100755
+-- headers --
+X: "a/f\t1"
+Y: "b/f\t1"
+Extended: "old mode 100644"
+Extended: "new mode 100755"

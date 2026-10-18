@@ -1,0 +1,28 @@
+Lenient mode skips text after a hunkless git diff header.
+-- x2 --
+a
+-- y2 --
+b
+-- diff --
+diff --git a/f b/f
+old mode 100644
+new mode 100755
+
+commit 2
+
+diff --git a/g b/g
+--- a/g
++++ b/g
+@@ -1 +1 @@
+-a
++b
+-- mode --
+lenient
+-- headers --
+X: "a/f"
+Y: "b/f"
+Extended: "old mode 100644"
+Extended: "new mode 100755"
+
+X: "a/g"
+Y: "b/g"

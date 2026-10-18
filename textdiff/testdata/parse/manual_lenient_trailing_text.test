@@ -1,0 +1,18 @@
+Lenient mode skips trailing text after the last hunk.
+-- x --
+a
+-- y --
+b
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@
+-a
++b
+
+thanks
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"

@@ -1,0 +1,21 @@
+A git binary diff followed by a GNU diff.
+-- x2 --
+1
+-- y2 --
+2
+-- diff --
+diff --git a/x b/x
+Binary files a/x and b/x differ
+diff -u a/y b/y
+--- a/y
++++ b/y
+@@ -1 +1 @@
+-1
++2
+-- headers --
+X: "a/x"
+Y: "b/x"
+Binary: "true"
+
+X: "a/y"
+Y: "b/y"

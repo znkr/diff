@@ -1,0 +1,8 @@
+Ambiguous binary diff line falls back to leftmost matching split.
+-- diff --
+diff --git a/x and y
+Binary files a/x and and y differ
+-- headers --
+X: "a/x"
+Y: "and y"
+Binary: "true"

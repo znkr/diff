@@ -1,0 +1,10 @@
+Git binary diff whose filename contains ' and '.
+-- diff --
+diff --git a/bread and butter.png b/bread and butter.png
+index 123..456 100644
+Binary files a/bread and butter.png and b/bread and butter.png differ
+-- headers --
+X: "a/bread and butter.png"
+Y: "b/bread and butter.png"
+Extended: "index 123..456 100644"
+Binary: "true"

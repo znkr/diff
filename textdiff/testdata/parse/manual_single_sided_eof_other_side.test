@@ -1,0 +1,16 @@
+Single-sided no-newline marker in x allows a subsequent insert-only hunk in y.
+-- x-noeol --
+old
+-- y --
+new
+-- diff --
+--- a
++++ b
+@@ -1,1 +0,0 @@
+-old
+\ No newline at end of file
+@@ -1,0 +1,1 @@
++new
+-- headers --
+X: "a"
+Y: "b"

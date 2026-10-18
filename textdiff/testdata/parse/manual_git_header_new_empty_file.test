@@ -1,0 +1,8 @@
+Git diff for a new empty file.
+-- diff --
+diff --git a/empty b/empty
+new file mode 100644
+-- headers --
+X: "/dev/null"
+Y: "b/empty"
+Extended: "new file mode 100644"

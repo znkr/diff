@@ -1,0 +1,9 @@
+Header-only file followed by a git format-patch signature.
+-- diff --
+--- a
++++ b
+-- 
+2.45.0
+-- headers --
+X: "a"
+Y: "b"

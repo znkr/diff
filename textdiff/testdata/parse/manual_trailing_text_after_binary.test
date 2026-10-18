@@ -1,0 +1,6 @@
+Unexpected text after a standalone binary diff line.
+-- diff --
+Binary files a and b differ
+junk
+-- error --
+line 2: unexpected text after binary diff

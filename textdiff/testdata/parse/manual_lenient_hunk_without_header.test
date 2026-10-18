@@ -1,0 +1,15 @@
+Lenient mode rejects a hunk after skipped prose.
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@
+-a
++b
+text
+@@ -3 +3 @@
+-c
++d
+-- mode --
+lenient
+-- error --
+line 7: hunk without file header

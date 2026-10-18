@@ -1,0 +1,12 @@
+Rename-only git diff with spaces in both filenames.
+-- diff --
+diff --git a/foo bar b/baz qux
+similarity index 100%
+rename from foo bar
+rename to baz qux
+-- headers --
+X: "a/foo bar"
+Y: "b/baz qux"
+Extended: "similarity index 100%"
+Extended: "rename from foo bar"
+Extended: "rename to baz qux"

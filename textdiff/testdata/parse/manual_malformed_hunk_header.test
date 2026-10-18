@@ -1,0 +1,7 @@
+A malformed hunk header after a file header.
+-- diff --
+--- a
++++ b
+@@ bad @@
+-- error --
+line 3: malformed hunk header

@@ -1,0 +1,25 @@
+Lenient mode stops before the next file on an unterminated GIT binary patch.
+-- x2 --
+a
+-- y2 --
+b
+-- diff --
+diff --git a/p.bin b/p.bin
+GIT binary patch
+literal 3
+KcmZQzWCj2L2ml2D
+diff --git a/next.txt b/next.txt
+--- a/next.txt
++++ b/next.txt
+@@ -1 +1 @@
+-a
++b
+-- mode --
+lenient
+-- headers --
+X: "a/p.bin"
+Y: "b/p.bin"
+Binary: "true"
+
+X: "a/next.txt"
+Y: "b/next.txt"

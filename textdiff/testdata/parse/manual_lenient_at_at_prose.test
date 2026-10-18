@@ -1,0 +1,19 @@
+Lenient mode skips prose lines starting with @@ in preamble and epilogue.
+-- x --
+a
+-- y --
+b
+-- diff --
+@@ note: preamble
+--- a
++++ b
+@@ -1 +1 @@
+-a
++b
+trailing text
+@@ note: epilogue
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"

@@ -1,0 +1,10 @@
+Lenient mode skips trailing text after a header-only file.
+-- diff --
+--- a
++++ b
+trailing prose
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"

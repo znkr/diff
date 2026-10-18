@@ -1,0 +1,17 @@
+Lenient mode does not treat a backslash without a space as a no-newline marker.
+-- x --
+old
+-- y --
+new
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@
+-old
++new
+\section{Summary}
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"

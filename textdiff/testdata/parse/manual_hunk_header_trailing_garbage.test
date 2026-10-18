@@ -1,0 +1,9 @@
+Non-whitespace text attached directly to the closing @@ of a hunk header.
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@garbage
+-a
++b
+-- error --
+line 3: malformed hunk header

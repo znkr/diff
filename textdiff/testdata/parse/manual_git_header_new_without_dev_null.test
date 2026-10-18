@@ -1,0 +1,11 @@
+new file mode header without /dev/null in --- line.
+-- diff --
+diff --git a/x b/x
+new file mode 100644
+--- a/x
++++ b/x
+@@ -1 +1 @@
+-a
++b
+-- error --
+line 3: file header does not match git diff header

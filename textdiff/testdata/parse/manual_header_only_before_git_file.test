@@ -1,0 +1,20 @@
+Header-only file followed by a git diff file.
+-- x2 --
+x
+-- y2 --
+y
+-- diff --
+--- a
++++ b
+diff --git a/c b/c
+--- a/c
++++ b/c
+@@ -1 +1 @@
+-x
++y
+-- headers --
+X: "a"
+Y: "b"
+
+X: "a/c"
+Y: "b/c"

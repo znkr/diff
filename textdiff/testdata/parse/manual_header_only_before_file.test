@@ -1,0 +1,19 @@
+Header-only file followed by another file.
+-- x2 --
+x
+-- y2 --
+y
+-- diff --
+--- a
++++ b
+--- c
++++ d
+@@ -1 +1 @@
+-x
++y
+-- headers --
+X: "a"
+Y: "b"
+
+X: "c"
+Y: "d"

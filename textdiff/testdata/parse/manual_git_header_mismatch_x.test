@@ -1,0 +1,10 @@
+File header --- label does not match diff --git header.
+-- diff --
+diff --git a/x b/x
+--- a/other
++++ b/x
+@@ -1 +1 @@
+-a
++b
+-- error --
+line 2: file header does not match git diff header

@@ -1,0 +1,12 @@
+Rename-only git diff where only the second path is C-quoted.
+-- diff --
+diff --git a/plain "b/weird\tname"
+similarity index 100%
+rename from plain
+rename to "weird\tname"
+-- headers --
+X: "a/plain"
+Y: "b/weird\tname"
+Extended: "similarity index 100%"
+Extended: "rename from plain"
+Extended: "rename to \"weird\\tname\""

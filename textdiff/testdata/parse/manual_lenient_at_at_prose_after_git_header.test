@@ -1,0 +1,13 @@
+Lenient mode skips prose starting with @@ after a hunkless git header.
+-- diff --
+diff --git a/f b/f
+old mode 100644
+new mode 100755
+@@ note: mode only
+-- mode --
+lenient
+-- headers --
+X: "a/f"
+Y: "b/f"
+Extended: "old mode 100644"
+Extended: "new mode 100755"

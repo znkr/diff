@@ -1,0 +1,7 @@
+Standalone binary diff line with symmetric a/ and b/ paths containing ' and '.
+-- diff --
+Binary files a/bread and butter.png and b/bread and butter.png differ
+-- headers --
+X: "a/bread and butter.png"
+Y: "b/bread and butter.png"
+Binary: "true"

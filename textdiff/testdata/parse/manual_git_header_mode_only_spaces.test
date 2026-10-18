@@ -1,0 +1,10 @@
+Mode-only git diff with spaces in the filename.
+-- diff --
+diff --git a/foo bar b/foo bar
+old mode 100644
+new mode 100755
+-- headers --
+X: "a/foo bar"
+Y: "b/foo bar"
+Extended: "old mode 100644"
+Extended: "new mode 100755"

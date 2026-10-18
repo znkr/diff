@@ -1,0 +1,7 @@
+Git header whose rename from/to does not match diff --git.
+-- diff --
+diff --git a/x b/y
+rename from a
+rename to b
+-- error --
+line 1: inconsistent git diff header

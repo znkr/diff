@@ -1,0 +1,12 @@
+A hunk past EOF in x after a single-sided no-newline marker.
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@
+-old
+\ No newline at end of file
++new
+@@ -999,0 +2 @@
++more
+-- error --
+line 7: hunk after end of file

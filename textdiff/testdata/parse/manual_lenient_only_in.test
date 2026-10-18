@@ -1,0 +1,31 @@
+Lenient mode skips Only in lines between files.
+-- x --
+a
+-- y --
+b
+-- x2 --
+c
+-- y2 --
+d
+-- diff --
+diff -u -r a/f b/f
+--- a/f
++++ b/f
+@@ -1 +1 @@
+-a
++b
+Only in b: g
+diff -u -r a/h b/h
+--- a/h
++++ b/h
+@@ -1 +1 @@
+-c
++d
+-- mode --
+lenient
+-- headers --
+X: "a/f"
+Y: "b/f"
+
+X: "a/h"
+Y: "b/h"

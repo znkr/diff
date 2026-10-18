@@ -1,0 +1,15 @@
+Git --no-index diff on distinct paths with spaces.
+-- x --
+a
+-- y --
+b
+-- diff --
+diff --git a/foo bar b/baz qux
+--- a/foo bar
++++ b/baz qux
+@@ -1 +1 @@
+-a
++b
+-- headers --
+X: "a/foo bar"
+Y: "b/baz qux"

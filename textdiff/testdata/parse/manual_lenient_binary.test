@@ -1,0 +1,22 @@
+Lenient mode parses a binary diff after diff -r.
+-- x --
+a
+-- y --
+b
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@
+-a
++b
+diff -r a/x b/x
+Binary files a/x and b/x differ
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"
+
+X: "a/x"
+Y: "b/x"
+Binary: "true"

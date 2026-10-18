@@ -1,0 +1,14 @@
+Strict mode rejects a GIT binary patch without a terminating blank line.
+-- diff --
+diff --git a/p.bin b/p.bin
+GIT binary patch
+literal 3
+KcmZQzWCj2L2ml2D
+diff --git a/next.txt b/next.txt
+--- a/next.txt
++++ b/next.txt
+@@ -1 +1 @@
+-a
++b
+-- error --
+line 5: unterminated git binary patch

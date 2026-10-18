@@ -1,0 +1,7 @@
+Standalone binary diff line for a new file containing ' and '.
+-- diff --
+Binary files /dev/null and b/bread and butter.png differ
+-- headers --
+X: "/dev/null"
+Y: "b/bread and butter.png"
+Binary: "true"

@@ -1,0 +1,8 @@
+Git binary diff with two distinct filenames containing ' and '.
+-- diff --
+diff --git a/x and y.bin b/p and q.bin
+Binary files a/x and y.bin and b/p and q.bin differ
+-- headers --
+X: "a/x and y.bin"
+Y: "b/p and q.bin"
+Binary: "true"

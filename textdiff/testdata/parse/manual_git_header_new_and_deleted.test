@@ -1,0 +1,7 @@
+Git header with both new file mode and deleted file mode.
+-- diff --
+diff --git a/x b/x
+new file mode 100644
+deleted file mode 100644
+-- error --
+line 1: inconsistent git diff header

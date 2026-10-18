@@ -1,0 +1,25 @@
+Lenient mode accepts hunks that overlap in y.
+-- x --
+a
+k
+d
+-- y --
+b
+c
+k
+e
+-- diff --
+--- a
++++ b
+@@ -1 +1,2 @@
+-a
++b
++c
+@@ -3 +2 @@
+-d
++e
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"

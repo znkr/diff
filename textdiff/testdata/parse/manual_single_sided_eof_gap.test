@@ -1,0 +1,11 @@
+A hunk with a non-zero gap in y after EOF in x.
+-- diff --
+--- a
++++ b
+@@ -1,1 +0,0 @@
+-old
+\ No newline at end of file
+@@ -1,0 +10,1 @@
++new
+-- error --
+line 6: hunk after end of file

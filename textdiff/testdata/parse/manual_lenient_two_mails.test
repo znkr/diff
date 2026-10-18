@@ -1,0 +1,41 @@
+Lenient mode accepts multiple git format-patch mails.
+-- x --
+a
+-- y --
+b
+-- x2 --
+b
+-- y2 --
+c
+-- diff --
+From 1
+
+---
+diff --git a/f b/f
+--- a/f
++++ b/f
+@@ -1 +1 @@
+-a
++b
+-- 
+2.54
+
+From 2
+
+---
+diff --git a/f b/f
+--- a/f
++++ b/f
+@@ -1 +1 @@
+-b
++c
+-- 
+2.54
+-- mode --
+lenient
+-- headers --
+X: "a/f"
+Y: "b/f"
+
+X: "a/f"
+Y: "b/f"

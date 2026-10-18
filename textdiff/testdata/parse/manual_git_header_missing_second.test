@@ -1,0 +1,6 @@
+Malformed diff --git header with only one path.
+-- diff --
+diff --git a/x
+old mode 100644
+-- error --
+line 1: malformed git diff header

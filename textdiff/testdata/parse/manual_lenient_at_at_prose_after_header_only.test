@@ -1,0 +1,22 @@
+Lenient mode skips prose starting with @@ after a header-only file.
+-- x2 --
+x
+-- y2 --
+y
+-- diff --
+--- a
++++ b
+@@ note: header only
+--- c
++++ d
+@@ -1 +1 @@
+-x
++y
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"
+
+X: "c"
+Y: "d"

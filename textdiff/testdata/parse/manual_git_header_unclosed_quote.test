@@ -1,0 +1,6 @@
+Malformed diff --git header with an unclosed quote.
+-- diff --
+diff --git "a/x b/x
+old mode 100644
+-- error --
+line 1: malformed git diff header

@@ -1,0 +1,15 @@
+Lenient mode still rejects hunks that overlap in x.
+-- diff --
+--- a
++++ b
+@@ -1,2 +1,2 @@
+-a
++b
+ c
+@@ -2 +3 @@
+-c
++d
+-- mode --
+lenient
+-- error --
+line 7: hunk overlaps the previous hunk

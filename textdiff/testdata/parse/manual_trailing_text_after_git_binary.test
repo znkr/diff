@@ -1,0 +1,7 @@
+Unexpected text after a git binary diff line.
+-- diff --
+diff --git a/x b/x
+Binary files a/x and b/x differ
+garbage
+-- error --
+line 3: unexpected text after binary diff

@@ -1,0 +1,18 @@
+Lenient mode skips a lone --- line after a hunk.
+-- x --
+a
+-- y --
+b
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@
+-a
++b
+--- c
+text
+-- mode --
+lenient
+-- headers --
+X: "a"
+Y: "b"

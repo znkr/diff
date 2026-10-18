@@ -1,0 +1,8 @@
+Git diff for a deleted empty file.
+-- diff --
+diff --git a/empty b/empty
+deleted file mode 100644
+-- headers --
+X: "a/empty"
+Y: "/dev/null"
+Extended: "deleted file mode 100644"

@@ -487,6 +487,9 @@ func appendFileHeader(b []byte, prefix string, l fileLabel, colors config.ColorC
 	return append(b, '\n')
 }
 
+// escapes holds the letters of the C escapes for '\a' to '\r', in order.
+const escapes = "abtnvfr"
+
 // appendQuoted appends label in double quotes with C-style escapes to b and
 // returns the extended buffer.
 func appendQuoted(b []byte, label string) []byte {
@@ -496,7 +499,7 @@ func appendQuoted(b []byte, label string) []byte {
 	for i := range len(label) {
 		switch c := label[i]; {
 		case '\a' <= c && c <= '\r':
-			b = append(b, '\\', "abtnvfr"[c-'\a'])
+			b = append(b, '\\', escapes[c-'\a'])
 		case c == '"' || c == '\\':
 			b = append(b, '\\', c)
 		case isControl(c):

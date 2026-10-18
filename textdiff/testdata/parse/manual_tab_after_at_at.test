@@ -1,0 +1,14 @@
+A tab after the closing @@ of a hunk header.
+-- x --
+a
+-- y --
+b
+-- diff --
+--- a
++++ b
+@@ -1 +1 @@	func foo()
+-a
++b
+-- headers --
+X: "a"
+Y: "b"
