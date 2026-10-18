@@ -1,6 +1,21 @@
+// Copyright 2025 Florian Zenker (flo@znkr.io)
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package textdiff_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -123,4 +138,37 @@ func ExampleUnifiedHeader() {
 	// -two
 	// +2
 	//  three
+}
+
+func ExampleParseUnified() {
+	patch := textdiff.Unified(
+		"one\ntwo\nthree\n",
+		"one\n2\nthree\n",
+		textdiff.UnifiedHeader("a/numbers.txt", "b/numbers.txt"),
+	)
+	files, err := textdiff.ParseUnified(patch)
+	if err != nil {
+		panic(err)
+	}
+	for _, f := range files {
+		fmt.Printf("%s -> %s (%d hunk)\n", f.X, f.Y, len(f.Hunks))
+		for _, e := range f.Hunks[0].Edits {
+			fmt.Printf("%s %q\n", e.Op, e.Line)
+		}
+	}
+	// Output:
+	// a/numbers.txt -> b/numbers.txt (1 hunk)
+	// Match "one\n"
+	// Delete "two\n"
+	// Insert "2\n"
+	// Match "three\n"
+}
+
+func ExampleParseUnified_errors() {
+	_, err := textdiff.ParseUnified("--- a/x\n+++ b/x\n@@ invalid @@\n")
+	if pe, ok := errors.AsType[*textdiff.ParseError](err); ok {
+		fmt.Printf("syntax error on line %d: %s\n", pe.Line, pe.Msg)
+	}
+	// Output:
+	// syntax error on line 3: malformed hunk header
 }
