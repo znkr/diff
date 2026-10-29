@@ -123,5 +123,8 @@ func abbrev(hash string) string {
 	if hash == "." {
 		return "0000000000"
 	}
+	if len(hash) < 10 {
+		return hash
+	}
 	return hash[:10]
 }
