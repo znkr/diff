@@ -20,7 +20,6 @@
 package main
 
 import (
-	"bufio"
 	"flag"
 	"fmt"
 	"math"
@@ -35,7 +34,7 @@ import (
 	"time"
 
 	"znkr.io/diff"
-	"znkr.io/diff/internal/cmd/eval/internal/git"
+	"znkr.io/diff/internal/git"
 	"znkr.io/diff/internal/unixtools"
 	"znkr.io/diff/textdiff"
 )
@@ -43,18 +42,16 @@ import (
 type config struct {
 	repo     string
 	sample   int
+	seed     uint64
 	parallel int
-	stats    string
-	validate bool
 }
 
 func main() {
 	var cfg config
 	flag.StringVar(&cfg.repo, "repo", "", "repository to use for evaluation")
 	flag.IntVar(&cfg.sample, "sample", 0, "if >0, sample commits to the value of the flag")
-	flag.IntVar(&cfg.parallel, "parallel", runtime.GOMAXPROCS(0), "number of evaluations to run in parallel")
-	flag.StringVar(&cfg.stats, "stats", "", "file to store stats in")
-	flag.BoolVar(&cfg.validate, "validate", true, "if validation should be performed")
+	flag.Uint64Var(&cfg.seed, "seed", 42, "RNG seed for deterministic commit sampling")
+	flag.IntVar(&cfg.parallel, "parallel", runtime.GOMAXPROCS(0), "number of files to validate in parallel")
 	flag.Parse()
 
 	if len(flag.CommandLine.Args()) > 0 {
@@ -62,10 +59,25 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := run(&cfg); err != nil {
+	if err := runValidate(&cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func sampleCommits(commitIDs []string, sample int, seed uint64) []string {
+	if len(commitIDs) > 1 {
+		// Drop the oldest commit in case of shallow clones with a grafted boundary.
+		commitIDs = commitIDs[:len(commitIDs)-1]
+	}
+	if sample > 0 && sample < len(commitIDs) {
+		rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
+		rng.Shuffle(len(commitIDs), func(i, j int) {
+			commitIDs[i], commitIDs[j] = commitIDs[j], commitIDs[i]
+		})
+		commitIDs = commitIDs[:sample]
+	}
+	return commitIDs
 }
 
 var bars = []string{
@@ -85,55 +97,24 @@ type note struct {
 	msg    string
 }
 
-type result struct {
-	commitID string
-	file     string
-	variant  string
-	N, M     int
-	D        int
-	duration time.Duration
-}
-
-func run(cfg *config) error {
+func runValidate(cfg *config) error {
 	start := time.Now()
 	notes := make(chan note)
 	done := make(chan struct{})
 	var commitsDone atomic.Int64
 	var processed atomic.Int64
 
-	var stats *os.File
-	if cfg.stats != "" {
-		var err error
-		stats, err = os.Create(cfg.stats)
-		if err != nil {
-			return fmt.Errorf("creating stats file: %v", err)
-		}
-	}
-
-	git, err := git.Open(cfg.repo)
+	repo, err := git.Open(cfg.repo)
 	if err != nil {
 		return fmt.Errorf("opening git repository: %v", err)
 	}
 
-	commitIDs, err := git.RevList()
+	commitIDs, err := repo.RevList()
 	if err != nil {
+		repo.Close()
 		return fmt.Errorf("reading rev-list: %v", err)
 	}
-
-	// Sample commits
-	if cfg.sample > 0 && cfg.sample < len(commitIDs) {
-		picked := make(map[int]struct{}, cfg.sample)
-		sample := make([]string, 0, cfg.sample)
-		for len(sample) < cfg.sample {
-			i := rand.IntN(len(commitIDs))
-			if _, ok := picked[i]; ok {
-				continue
-			}
-			sample = append(sample, commitIDs[i])
-			picked[i] = struct{}{}
-		}
-		commitIDs = sample
-	}
+	commitIDs = sampleCommits(commitIDs, cfg.sample, cfg.seed)
 
 	// Process commits.
 	type change struct {
@@ -150,18 +131,19 @@ func run(cfg *config) error {
 		go func() {
 			defer changesWG.Done()
 			for _, commitID := range chunk {
-				files, err := git.DiffTree(commitID)
+				files, err := repo.DiffTree(commitID)
 				if err != nil {
 					notes <- note{
 						prefix: commitID,
-						msg:    fmt.Sprintf("error proccesing commit: %v", err),
+						msg:    fmt.Sprintf("error processing commit: %v", err),
 					}
+					continue
 				}
 				for _, file := range files {
 					if strings.HasSuffix(file.Name, ".zip") || strings.HasSuffix(file.Name, ".syso") {
 						continue
 					}
-					git.Read([]string{file.OldID, file.NewID}, func(res []string) {
+					repo.Read([]string{file.OldID, file.NewID}, func(res []string) {
 						changes <- change{
 							commitID:   commitID,
 							filename:   file.Name,
@@ -178,21 +160,15 @@ func run(cfg *config) error {
 
 	// Process diffs.
 	var processWG sync.WaitGroup
-	var results chan result
-	if cfg.stats != "" {
-		results = make(chan result)
-	}
 	for range cfg.parallel {
 		processWG.Add(1)
 		go func() {
 			defer processWG.Done()
 			for change := range changes {
-				if cfg.validate {
-					if got, err := applyPatches(change.old, change.gitPatches); err != nil || got != change.new {
-						notes <- note{
-							prefix: change.commitID + ":" + change.filename,
-							msg:    fmt.Sprintf("hunks of git's diff don't turn the old file into the new one: %v", err),
-						}
+				if got, err := applyPatches(change.old, change.gitPatches); err != nil || got != change.new {
+					notes <- note{
+						prefix: change.commitID + ":" + change.filename,
+						msg:    fmt.Sprintf("hunks of git's diff don't turn the old file into the new one: %v", err),
 					}
 				}
 				variants := []struct {
@@ -201,80 +177,28 @@ func run(cfg *config) error {
 				}{
 					{"default", nil},
 					{"minimal", []diff.Option{diff.Minimal()}},
-					{"fast", []diff.Option{diff.Fast()}},
 					{"indent-heuristic", []diff.Option{textdiff.IndentHeuristic()}},
 				}
 
-				lines := func(s string) int {
-					n := strings.Count(s, "\n")
-					if len(s) > 0 && s[len(s)-1] != '\n' {
-						n++
-					}
-					return n
-				}
-				old := change.old
-				new := change.new
-				for len(old) > 0 && len(new) > 0 && old[0] == new[0] {
-					old = old[1:]
-					new = new[1:]
-				}
-				for len(old) > 0 && len(new) > 0 && old[len(old)-1] == new[len(new)-1] {
-					old = old[:len(old)-1]
-					new = new[:len(new)-1]
-				}
-				N, M := lines(old), lines(new)
-
-				if results != nil {
-					// The first diff of a change takes several times longer
-					// than the following ones, so each variant is timed after
-					// an untimed diff.
-					_ = textdiff.Hunks(change.old, change.new)
-				}
 				for _, v := range variants {
-					variant, opts := v.name, v.opts
-					if results != nil {
-						start := time.Now()
-						hunks := textdiff.Hunks(change.old, change.new, opts...)
-						duration := time.Since(start)
-						nedits := 0
-						for _, hunk := range hunks {
-							for _, edits := range hunk.Edits {
-								if edits.Op == diff.Delete || edits.Op == diff.Insert {
-									nedits++
-								}
-							}
-						}
-						results <- result{
-							commitID: change.commitID,
-							file:     change.filename,
-							variant:  variant,
-							N:        N,
-							M:        M,
-							D:        nedits,
-							duration: duration,
+					unified := textdiff.Unified(change.old, change.new, v.opts...)
+					patched, err := unixtools.Patch(change.old, unified)
+					if err != nil {
+						notes <- note{
+							prefix: change.commitID + ":" + change.filename,
+							msg:    fmt.Sprintf("failed to run patch: %v", err),
 						}
 					}
-
-					if cfg.validate {
-						unified := textdiff.Unified(change.old, change.new, opts...)
-						patched, err := unixtools.Patch(change.old, unified)
-						if err != nil {
-							notes <- note{
-								prefix: change.commitID + ":" + change.filename,
-								msg:    fmt.Sprintf("failed to run patch: %v", err),
-							}
+					if change.new != patched {
+						notes <- note{
+							prefix: change.commitID + ":" + change.filename,
+							msg:    fmt.Sprintf("file is different after applying patch. got:\n%s\nwant:\n%s", patched, change.new),
 						}
-						if change.new != patched {
-							notes <- note{
-								prefix: change.commitID + ":" + change.filename,
-								msg:    fmt.Sprintf("file is different after applying patch. got:\n%s\nwant:\n%s", patched, change.new),
-							}
-						}
-						if err := checkParse(unified, textdiff.Hunks(change.old, change.new, opts...)); err != nil {
-							notes <- note{
-								prefix: change.commitID + ":" + change.filename,
-								msg:    err.Error(),
-							}
+					}
+					if err := checkParse(unified, textdiff.Hunks(change.old, change.new, v.opts...)); err != nil {
+						notes <- note{
+							prefix: change.commitID + ":" + change.filename,
+							msg:    err.Error(),
 						}
 					}
 				}
@@ -288,11 +212,14 @@ func run(cfg *config) error {
 	render := func() {
 		const width = 60
 		commits := commitsDone.Load()
-		processed := processed.Load()
-		progress := float64(commits) / float64(len(commitIDs))
+		proc := processed.Load()
+		progress := 1.0
+		if len(commitIDs) > 0 {
+			progress = float64(commits) / float64(len(commitIDs))
+		}
 		whole := int(progress * width)
 		remainder := math.Mod(progress*width, 1)
-		last := bars[max(0, min(len(bars), int(remainder*float64(len(bars)))))]
+		last := bars[max(0, min(len(bars)-1, int(remainder*float64(len(bars)))))]
 		if width-whole < 1 {
 			last = ""
 		}
@@ -301,8 +228,8 @@ func run(cfg *config) error {
 		if commits > 0 {
 			commitsPerSec = int((time.Duration(commits) * time.Second) / time.Since(start))
 		}
-		if processed > 0 {
-			procPerSec = int((time.Duration(processed) * time.Second) / time.Since(start))
+		if proc > 0 {
+			procPerSec = int((time.Duration(proc) * time.Second) / time.Since(start))
 		}
 		fmt.Printf("\r[%-*s] % 3.1f%% (%d commits/s, %d evals/s) ", width, bar, 100*progress, commitsPerSec, procPerSec)
 	}
@@ -327,41 +254,14 @@ func run(cfg *config) error {
 			}
 		}
 	}()
-	if cfg.stats != "" {
-		go func() {
-			defer ioWG.Done()
-			w := bufio.NewWriter(stats)
-			w.WriteString("commit_id,file,variant,N,M,D,duration_ns\n")
-			for result := range results {
-				_, err := fmt.Fprintf(w, "%s,%s,%s,%d,%d,%d,%d\n", result.commitID, result.file, result.variant, result.N, result.M, result.D, result.duration.Nanoseconds())
-				if err != nil {
-					notes <- note{
-						prefix: result.commitID + ":" + result.file,
-						msg:    fmt.Sprintf("failed to write stats: %v", err),
-					}
-				}
-			}
-			err := w.Flush()
-			if err != nil {
-				notes <- note{
-					prefix: "",
-					msg:    fmt.Sprintf("failed to flush stats: %v", err),
-				}
-			}
-		}()
-	}
 
 	// Shutdown
 	changesWG.Wait()
-	git.Close()
+	repo.Close()
 	close(changes)
 	processWG.Wait()
 	close(done)
-	if results != nil {
-		close(results)
-	}
 	ioWG.Wait()
-
 	return nil
 }
 

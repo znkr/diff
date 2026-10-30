@@ -1,0 +1,17 @@
+[package]
+name = "rust_eval"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "rust_eval"
+crate-type = ["staticlib"]
+
+[dependencies]
+imara-diff = "0.2.0"
+similar = "3.3.0"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"

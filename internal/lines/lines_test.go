@@ -225,11 +225,13 @@ func BenchmarkSplitPair(b *testing.B) {
 		b.Run(c.name, func(b *testing.B) {
 			var entries []benchdata.CorpusEntry
 			var bytes int64
+			totalDiffs := 0
 			for i := range allEntries {
 				e := allEntries[i]
 				if len(e.X)+len(e.Y) <= c.maxSize {
 					entries = append(entries, e)
 					bytes += int64(e.Reps) * int64(len(e.X)+len(e.Y))
+					totalDiffs += e.Reps
 				}
 			}
 			rand.New(rand.NewPCG(1, 2)).Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
@@ -245,6 +247,7 @@ func BenchmarkSplitPair(b *testing.B) {
 					}
 				}
 			}
+			b.ReportMetric(float64(totalDiffs), "diffs/op")
 		})
 	}
 }

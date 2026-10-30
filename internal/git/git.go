@@ -60,8 +60,11 @@ func (r *Repo) RevList() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if out == "" {
+		return nil, nil
+	}
 	revs := strings.Split(out, "\n")
-	if revs[len(revs)-1] == "" {
+	if len(revs) > 0 && revs[len(revs)-1] == "" {
 		revs = revs[:len(revs)-1]
 	}
 	return revs, nil
@@ -75,6 +78,50 @@ type FileDiff struct {
 	// change, such as a file that becomes a symlink, is a deletion and an
 	// addition.
 	Patches [][]textdiff.Hunk[string]
+}
+
+// DiffTreeRaw returns the files that commit changes, without submodules and
+// without generating or parsing git patches.
+func (r *Repo) DiffTreeRaw(commit string) ([]FileDiff, error) {
+	out, err := git("-C", r.dir, "diff-tree", "-r", "--raw", "-z", commit)
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Split(out, "\x00")
+	if len(fields) <= 2 {
+		return nil, nil
+	}
+	fields = fields[1:]
+	if len(fields) > 0 && fields[len(fields)-1] == "" {
+		fields = fields[:len(fields)-1]
+	}
+	ret := make([]FileDiff, 0, len(fields)/2)
+	for i := 0; i+1 < len(fields); i += 2 {
+		meta, name := fields[i], fields[i+1]
+		if len(meta) == 0 {
+			continue
+		}
+		if meta[0] != ':' {
+			return nil, fmt.Errorf("diff-tree file not starting with ':': %q", meta)
+		}
+		parts := strings.Fields(meta[1:])
+		if len(parts) < 5 {
+			return nil, fmt.Errorf("diff-tree metadata has %d fields, expected >=5: %q", len(parts), meta)
+		}
+		if parts[0] == "160000" || parts[1] == "160000" {
+			continue
+		}
+		if (parts[4][0] == 'R' || parts[4][0] == 'C') && i+2 < len(fields) {
+			name = fields[i+2]
+			i++
+		}
+		ret = append(ret, FileDiff{
+			Name:  name,
+			OldID: parts[2],
+			NewID: parts[3],
+		})
+	}
+	return ret, nil
 }
 
 // DiffTree returns the files that commit changes, without submodules, and the
@@ -232,6 +279,9 @@ func gitcatter(repo string) (chan<- gitcatterinstr, chan struct{}) {
 						panic(err)
 					}
 					fields := strings.Fields(line)
+					if len(fields) == 2 && fields[1] == "missing" {
+						continue
+					}
 					if len(fields) != 3 {
 						panic(fmt.Sprintf("found %v fields, expected 3: %q", len(fields), line))
 					}

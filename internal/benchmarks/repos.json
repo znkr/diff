@@ -1,0 +1,72 @@
+[
+  {
+    "name": "go",
+    "url": "https://github.com/golang/go.git",
+    "depth": 2000,
+    "language": "Go",
+    "culture": "Systems / compiler / stdlib (tabs, gofmt)"
+  },
+  {
+    "name": "git",
+    "url": "https://github.com/git/git.git",
+    "depth": 2000,
+    "language": "C / Shell",
+    "culture": "UNIX CLI / VCS (K&R C, shell tests)"
+  },
+  {
+    "name": "linux",
+    "url": "https://github.com/torvalds/linux.git",
+    "depth": 50,
+    "language": "C / Kconfig / DTS",
+    "culture": "OS kernel / drivers / hardware trees"
+  },
+  {
+    "name": "cpython",
+    "url": "https://github.com/python/cpython.git",
+    "depth": 1000,
+    "language": "Python / C",
+    "culture": "Indentation-significant scripting + C runtime"
+  },
+  {
+    "name": "typescript",
+    "url": "https://github.com/microsoft/TypeScript.git",
+    "depth": 1000,
+    "language": "TypeScript / JS / JSON",
+    "culture": "Compiler + large baseline snapshots"
+  },
+  {
+    "name": "rust",
+    "url": "https://github.com/rust-lang/rust.git",
+    "depth": 200,
+    "language": "Rust",
+    "culture": "Systems compiler / macros / traits / UI tests"
+  },
+  {
+    "name": "spring",
+    "url": "https://github.com/spring-projects/spring-framework.git",
+    "depth": 1000,
+    "language": "Java / Kotlin / Gradle",
+    "culture": "Enterprise OOP (annotations, Javadoc, verbose types)"
+  },
+  {
+    "name": "elixir",
+    "url": "https://github.com/elixir-lang/elixir.git",
+    "depth": 1000,
+    "language": "Elixir / Erlang",
+    "culture": "Functional BEAM (pattern matching, pipes, do/end, doctests)"
+  },
+  {
+    "name": "duckdb",
+    "url": "https://github.com/duckdb/duckdb.git",
+    "depth": 1000,
+    "language": "Modern C++ / SQL",
+    "culture": "Analytical DB engine (C++11/17 templates, tabular SQL logic tests)"
+  },
+  {
+    "name": "mdn",
+    "url": "https://github.com/mdn/content.git",
+    "depth": 1000,
+    "language": "Markdown / HTML / CSS",
+    "culture": "Technical prose documentation (long unwrapped lines, frontmatter)"
+  }
+]
