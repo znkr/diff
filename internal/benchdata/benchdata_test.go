@@ -184,7 +184,7 @@ func TestCachedCorpusIfPresent(t *testing.T) {
 	}
 	corpusPath := CachePath(cacheDir, key)
 	if !isCached(corpusPath) {
-		t.Skip("local benchdata cache not populated; run `go run ./internal/cmd/fetchbenchdata`")
+		t.Skip("local benchdata cache not populated; run `(cd internal/eval && go run . corpus fetch)`")
 	}
 	entries := Corpus(t)
 	totalReps := 0

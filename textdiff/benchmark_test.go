@@ -43,10 +43,12 @@ func BenchmarkMixed(b *testing.B) {
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			var entries []benchdata.CorpusEntry
+			totalDiffs := 0
 			for i := range allEntries {
 				e := allEntries[i]
 				if len(e.X)+len(e.Y) <= c.maxSize {
 					entries = append(entries, e)
+					totalDiffs += e.Reps
 				}
 			}
 			rand.New(rand.NewPCG(1, 2)).Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
@@ -63,6 +65,7 @@ func BenchmarkMixed(b *testing.B) {
 					}
 				}
 			}
+			b.ReportMetric(float64(totalDiffs), "diffs/op")
 		})
 	}
 	b.Run("all-parallel", func(b *testing.B) {
@@ -95,11 +98,13 @@ func BenchmarkBuckets(b *testing.B) {
 	} {
 		b.Run(bucket.name, func(b *testing.B) {
 			var entries []benchdata.CorpusEntry
+			totalDiffs := 0
 			for i := range allEntries {
 				e := allEntries[i]
 				nm := e.N + e.M
 				if nm >= bucket.lo && nm <= bucket.hi {
 					entries = append(entries, e)
+					totalDiffs += e.Reps
 				}
 			}
 			rand.New(rand.NewPCG(1, 2)).Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
@@ -112,6 +117,7 @@ func BenchmarkBuckets(b *testing.B) {
 					}
 				}
 			}
+			b.ReportMetric(float64(totalDiffs), "diffs/op")
 		})
 	}
 }

@@ -28,35 +28,36 @@ type lineEntry struct {
 	reps int
 }
 
-func benchCorpusLines(b *testing.B, maxSize int) []lineEntry {
-	b.Helper()
-	entries := benchdata.Corpus(b)
-	ps := make([]lineEntry, 0, len(entries))
-	for i := range entries {
-		e := &entries[i]
-		if len(e.X)+len(e.Y) > maxSize {
-			continue
-		}
-		ps = append(ps, lineEntry{
-			x:    strings.SplitAfter(string(e.X), "\n"),
-			y:    strings.SplitAfter(string(e.Y), "\n"),
-			reps: e.Reps,
-		})
-	}
-	rand.New(rand.NewPCG(1, 2)).Shuffle(len(ps), func(i, j int) { ps[i], ps[j] = ps[j], ps[i] })
-	return ps
-}
-
 func benchmarkGenericCorpus(b *testing.B, run func(x, y []string)) {
+	allEntries := benchdata.Corpus(b)
 	for _, c := range []struct {
-		name    string
-		maxSize int
+		name   string
+		lo, hi int
 	}{
-		{"all", 1 << 30},
-		{"small", 64 << 10},
+		{"all", 0, 1 << 30},
+		{"0-99", 0, 99},
+		{"100-999", 100, 999},
+		{"1k-9.9k", 1000, 9999},
+		{"10k-99k", 10000, 99999},
+		{"100k+", 100000, 1 << 30},
 	} {
 		b.Run(c.name, func(b *testing.B) {
-			ps := benchCorpusLines(b, c.maxSize)
+			ps := make([]lineEntry, 0, len(allEntries))
+			totalDiffs := 0
+			for i := range allEntries {
+				e := &allEntries[i]
+				nm := e.N + e.M
+				if nm < c.lo || nm > c.hi {
+					continue
+				}
+				ps = append(ps, lineEntry{
+					x:    strings.SplitAfter(string(e.X), "\n"),
+					y:    strings.SplitAfter(string(e.Y), "\n"),
+					reps: e.Reps,
+				})
+				totalDiffs += e.Reps
+			}
+			rand.New(rand.NewPCG(1, 2)).Shuffle(len(ps), func(i, j int) { ps[i], ps[j] = ps[j], ps[i] })
 			b.ReportAllocs()
 			for b.Loop() {
 				for i := range ps {
@@ -66,6 +67,7 @@ func benchmarkGenericCorpus(b *testing.B, run func(x, y []string)) {
 					}
 				}
 			}
+			b.ReportMetric(float64(totalDiffs), "diffs/op")
 		})
 	}
 }

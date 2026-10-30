@@ -1,0 +1,177 @@
+[
+  {
+    "name": "go",
+    "url": "https://github.com/golang/go.git",
+    "depth": 2000,
+    "language": "Go",
+    "culture": "Systems / compiler / stdlib (tabs, gofmt)"
+  },
+  {
+    "name": "git",
+    "url": "https://github.com/git/git.git",
+    "depth": 2000,
+    "language": "C / Shell",
+    "culture": "UNIX CLI / VCS (K&R C, shell tests)"
+  },
+  {
+    "name": "linux",
+    "url": "https://github.com/torvalds/linux.git",
+    "depth": 50,
+    "language": "C / Kconfig / DTS",
+    "culture": "OS kernel / drivers / hardware trees"
+  },
+  {
+    "name": "cpython",
+    "url": "https://github.com/python/cpython.git",
+    "depth": 1000,
+    "language": "Python / C",
+    "culture": "Indentation-significant scripting + C runtime"
+  },
+  {
+    "name": "typescript",
+    "url": "https://github.com/microsoft/TypeScript.git",
+    "depth": 1000,
+    "language": "TypeScript / JS / JSON",
+    "culture": "Compiler + large baseline snapshots"
+  },
+  {
+    "name": "rust",
+    "url": "https://github.com/rust-lang/rust.git",
+    "depth": 200,
+    "language": "Rust",
+    "culture": "Systems compiler / macros / traits / UI tests"
+  },
+  {
+    "name": "spring",
+    "url": "https://github.com/spring-projects/spring-framework.git",
+    "depth": 1000,
+    "language": "Java / Kotlin / Gradle",
+    "culture": "Enterprise OOP (annotations, Javadoc, verbose types)"
+  },
+  {
+    "name": "elixir",
+    "url": "https://github.com/elixir-lang/elixir.git",
+    "depth": 1000,
+    "language": "Elixir / Erlang",
+    "culture": "Functional BEAM (pattern matching, pipes, do/end, doctests)"
+  },
+  {
+    "name": "duckdb",
+    "url": "https://github.com/duckdb/duckdb.git",
+    "depth": 1000,
+    "language": "Modern C++ / SQL",
+    "culture": "Analytical DB engine (C++11/17 templates, tabular SQL logic tests)"
+  },
+  {
+    "name": "mdn",
+    "url": "https://github.com/mdn/content.git",
+    "depth": 1000,
+    "language": "Markdown / HTML / CSS",
+    "culture": "Technical prose documentation (long unwrapped lines, frontmatter)"
+  },
+  {
+    "name": "prometheus",
+    "url": "https://github.com/prometheus/prometheus.git",
+    "depth": 1000,
+    "language": "Go / TypeScript",
+    "culture": "Cloud-native TSDB, PromQL, React UI"
+  },
+  {
+    "name": "redis",
+    "url": "https://github.com/redis/redis.git",
+    "depth": 1000,
+    "language": "C / Tcl",
+    "culture": "In-memory datastore (systems C + Tcl test suite)"
+  },
+  {
+    "name": "neovim",
+    "url": "https://github.com/neovim/neovim.git",
+    "depth": 1000,
+    "language": "C / Lua / Vimscript",
+    "culture": "Editor core (C99 + Lua runtime & functional tests)"
+  },
+  {
+    "name": "tokio",
+    "url": "https://github.com/tokio-rs/tokio.git",
+    "depth": 1000,
+    "language": "Rust",
+    "culture": "Async runtime (futures, macros, concurrency tests)"
+  },
+  {
+    "name": "django",
+    "url": "https://github.com/django/django.git",
+    "depth": 1000,
+    "language": "Python / HTML / RST",
+    "culture": "Web framework (ORM, templates, Sphinx prose docs)"
+  },
+  {
+    "name": "react",
+    "url": "https://github.com/facebook/react.git",
+    "depth": 1000,
+    "language": "JavaScript / Flow / TS",
+    "culture": "Frontend UI library, compiler, and test fixtures"
+  },
+  {
+    "name": "rails",
+    "url": "https://github.com/rails/rails.git",
+    "depth": 1000,
+    "language": "Ruby / ERB",
+    "culture": "Idiomatic Ruby web framework (ActiveRecord, ActionPack)"
+  },
+  {
+    "name": "zig",
+    "url": "https://github.com/ziglang/zig.git",
+    "depth": 1000,
+    "language": "Zig",
+    "culture": "Systems language compiler and standard library"
+  },
+  {
+    "name": "laravel",
+    "url": "https://github.com/laravel/framework.git",
+    "depth": 1000,
+    "language": "PHP",
+    "culture": "Enterprise PHP OOP framework (PSR-4, Blade, PHPUnit)"
+  },
+  {
+    "name": "julia",
+    "url": "https://github.com/JuliaLang/julia.git",
+    "depth": 1000,
+    "language": "Julia / C / Scheme",
+    "culture": "Technical computing compiler and math stdlib"
+  },
+  {
+    "name": "llvm",
+    "url": "https://github.com/llvm/llvm-project.git",
+    "depth": 1000,
+    "language": "C++ / TableGen / IR",
+    "culture": "Compiler monorepo (Clang, LLVM, MLIR, LIT tests)"
+  },
+  {
+    "name": "android",
+    "url": "https://github.com/aosp-mirror/platform_frameworks_base.git",
+    "depth": 50,
+    "language": "Java / Kotlin / C++ / XML",
+    "culture": "Android OS framework (AIDL, JNI, resources, SystemUI)"
+  },
+  {
+    "name": "chromium",
+    "url": "https://github.com/chromium/chromium.git",
+    "depth": 1000,
+    "language": "C++ / JS / TS / GN",
+    "culture": "Browser engine monorepo (Blink, Mojo, web platform tests)"
+  },
+  {
+    "name": "kubernetes",
+    "url": "https://github.com/kubernetes/kubernetes.git",
+    "depth": 100,
+    "language": "Go / YAML / OpenAPI",
+    "culture": "Cloud-native container orchestration + generated APIs"
+  },
+  {
+    "name": "nixpkgs",
+    "url": "https://github.com/NixOS/nixpkgs.git",
+    "depth": 20,
+    "language": "Nix",
+    "culture": "Declarative package repository (100k+ Nix expressions)"
+  }
+]

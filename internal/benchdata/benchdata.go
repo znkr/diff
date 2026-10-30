@@ -55,14 +55,14 @@ var (
 	corpusErr     error
 )
 
-// ManifestPath returns the path to internal/benchmarks/corpus.json.
+// ManifestPath returns the path to internal/eval/corpus.json.
 func ManifestPath(tb testing.TB) string {
 	tb.Helper()
-	return filepath.Join(root(tb), "internal/benchmarks/corpus.json")
+	return filepath.Join(root(tb), "internal/eval/corpus.json")
 }
 
 // Corpus returns the stratified real-world evaluation corpus described by
-// internal/benchmarks/corpus.json, downloading and SHA-256-verifying it into
+// internal/eval/corpus.json, downloading and SHA-256-verifying it into
 // the local user cache on first use. Callers must not modify the returned slice.
 func Corpus(tb testing.TB) []CorpusEntry {
 	tb.Helper()
@@ -72,7 +72,7 @@ func Corpus(tb testing.TB) []CorpusEntry {
 
 // LoadCorpus ensures that the corpus described by opts.ManifestPath is cached
 // locally and returns its entries. If opts.ManifestPath is empty, it resolves
-// internal/benchmarks/corpus.json from the current working directory.
+// internal/eval/corpus.json from the current working directory.
 func LoadCorpus(ctx context.Context, opts FetchOptions) ([]CorpusEntry, error) {
 	if opts.ManifestPath == "" {
 		wd, err := os.Getwd()
@@ -83,7 +83,7 @@ func LoadCorpus(ctx context.Context, opts FetchOptions) ([]CorpusEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		opts.ManifestPath = filepath.Join(r, "internal/benchmarks/corpus.json")
+		opts.ManifestPath = filepath.Join(r, "internal/eval/corpus.json")
 	}
 	corpusPath, err := Fetch(ctx, opts)
 	if err != nil {
@@ -102,7 +102,7 @@ func ensureLoaded(tb testing.TB) {
 		})
 	})
 	if corpusErr != nil {
-		tb.Fatalf("benchdata: %v (run `go run ./internal/cmd/fetchbenchdata` to populate the local cache)", corpusErr)
+		tb.Fatalf("benchdata: %v (run `(cd internal/eval && go run . corpus fetch)` to populate the local cache)", corpusErr)
 	}
 }
 

@@ -35,7 +35,7 @@ import (
 )
 
 // Manifest describes the stratified benchmark corpus recorded in
-// internal/benchmarks/corpus.json.
+// internal/eval/corpus.json.
 type Manifest struct {
 	Version int               `json:"version"`
 	Repos   map[string]string `json:"repos"`
