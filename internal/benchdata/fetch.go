@@ -34,16 +34,16 @@ import (
 	"time"
 )
 
-// manifest describes the stratified benchmark corpus recorded in
-// internal/benchmarks/corpus.json.
-type manifest struct {
+// Manifest describes the stratified benchmark corpus recorded in
+// internal/eval/corpus.json.
+type Manifest struct {
 	Version int               `json:"version"`
 	Repos   map[string]string `json:"repos"`
-	Entries []manifestEntry   `json:"entries"`
+	Entries []ManifestEntry   `json:"entries"`
 }
 
-// manifestEntry describes one diff in the stratified corpus.
-type manifestEntry struct {
+// ManifestEntry describes one diff in the stratified corpus.
+type ManifestEntry struct {
 	ID             string `json:"id"`
 	Stratum        string `json:"stratum"`
 	Repo           string `json:"repo"`
@@ -63,12 +63,12 @@ type manifestEntry struct {
 
 // loadManifest reads and parses corpus.json and returns the manifest together
 // with a 16-hex-character content hash used as the local cache key.
-func loadManifest(path string) (*manifest, string, error) {
+func loadManifest(path string) (*Manifest, string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, "", err
 	}
-	var m manifest
+	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, "", fmt.Errorf("parsing %s: %w", path, err)
 	}
@@ -101,7 +101,7 @@ func cachePath(cacheDir, key string) string {
 
 // FetchOptions configures [Fetch].
 type FetchOptions struct {
-	ManifestPath string               // Path to corpus.json (default: repo internal/benchmarks/corpus.json).
+	ManifestPath string               // Path to corpus.json (default: repo internal/eval/corpus.json).
 	CacheDir     string               // Local cache directory (default: $ZNKR_DIFF_BENCHDATA or user cache dir).
 	ReposDir     string               // Optional directory with bare <repo>.git clones (default: $ZNKR_DIFF_REPOS_DIR).
 	Workers      int                  // Concurrent download workers (default: 12).
@@ -126,7 +126,7 @@ type blobReq struct {
 // Fetch ensures that the corpus archive described by opts.ManifestPath exists
 // in the local cache, downloading and SHA-256-verifying any missing files from
 // local bare repos (if available) or raw.githubusercontent.com. If
-// opts.ManifestPath is empty, it resolves internal/benchmarks/corpus.json from
+// opts.ManifestPath is empty, it resolves internal/eval/corpus.json from
 // the current working directory.
 func Fetch(ctx context.Context, opts FetchOptions) (corpusPath string, err error) {
 	manifestPath := opts.ManifestPath
@@ -361,7 +361,7 @@ func verifyBlob(data []byte, r blobReq) error {
 	return nil
 }
 
-func writeCorpusArchive(corpusPath string, m *manifest, getBlob func(repo, ref, file string, size int) []byte) error {
+func writeCorpusArchive(corpusPath string, m *Manifest, getBlob func(repo, ref, file string, size int) []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(corpusPath), ".corpus-*.tmp")
 	if err != nil {
 		return err

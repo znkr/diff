@@ -104,10 +104,10 @@ func TestFetchRoundTrip(t *testing.T) {
 
 	tmp := t.TempDir()
 	manifestPath := filepath.Join(tmp, "corpus.json")
-	m := manifest{
+	m := Manifest{
 		Version: 1,
 		Repos:   map[string]string{"demo": "org/repo"},
-		Entries: []manifestEntry{
+		Entries: []ManifestEntry{
 			{
 				ID:             "000",
 				Stratum:        "tiny",

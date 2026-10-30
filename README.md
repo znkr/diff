@@ -218,9 +218,9 @@ On an M1 Mac, the default settings almost always result in runtimes &lt; 1 ms, b
 Below is the distribution of runtimes applying `textdiff.Unified` to every commit in the [Go
 repository](http://go.googlesource.com/go)  (y-axis is in log scale). It's produced by `go run
 ./internal/cmd/eval -repo <repo> -stats stats.csv -validate=false` and the notebook in
-[plots](plots/perf_go_repo.ipynb):
+[plots](plots/perf_report.ipynb):
 
-![histogram of textdiff.Unified runtime](plots/perf_go_repo.png)
+![histogram of textdiff.Unified runtime](plots/perf_report.png)
 
 ### Comparison with other Implementations
 

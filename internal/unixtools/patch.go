@@ -18,6 +18,7 @@
 package unixtools
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,6 +29,15 @@ import (
 // Patch applies diff to orig with patch and returns the result. It ignores the
 // file names in the header of diff.
 func Patch(orig, diff string) (string, error) {
+	return PatchContext(context.Background(), orig, diff)
+}
+
+// PatchContext applies diff to orig with patch using ctx and returns the
+// result. It ignores the file names in the header of diff.
+func PatchContext(ctx context.Context, orig, diff string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	// Using patch with an empty diff will not create an output file.
 	if len(diff) == 0 {
 		return orig, nil
@@ -50,7 +60,7 @@ func Patch(orig, diff string) (string, error) {
 		return "", fmt.Errorf("failed to write orig file: %v", err)
 	}
 
-	cmd := exec.Command("patch", "-u", "-i", patchfile, "-o", outfile, origfile)
+	cmd := exec.CommandContext(ctx, "patch", "-u", "-i", patchfile, "-o", outfile, origfile)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("failed to run patch command: patch %s: %v\n%s", strings.Join(cmd.Args, " "), err, out)
 	}

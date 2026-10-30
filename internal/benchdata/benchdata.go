@@ -35,10 +35,14 @@ import (
 )
 
 // CorpusEntry holds a stratified real-world diff from the evaluation corpus
-// along with its integer multiplicity Reps. Summing Reps across each stratum
-// reproduces its eval count.
+// along with its stratum metadata and integer multiplicity Reps. Summing Reps
+// across each stratum reproduces its eval count.
 type CorpusEntry struct {
 	ID         string
+	Stratum    string
+	Repo       string
+	File       string
+	Weight     float64
 	Reps       int
 	N, M, DMin int
 	X, Y       []byte
@@ -66,32 +70,45 @@ func defaultManifestPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	r, err := repoRoot(wd)
+	r, err := RepoRoot(wd)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(r, "internal/benchmarks/corpus.json"), nil
+	return filepath.Join(r, "internal/eval/corpus.json"), nil
+}
+
+// LoadCorpus ensures that the corpus described by opts.ManifestPath is cached
+// locally and returns its entries. If opts.ManifestPath is empty, it resolves
+// internal/eval/corpus.json from the current working directory.
+func LoadCorpus(ctx context.Context, opts FetchOptions) ([]CorpusEntry, error) {
+	if opts.ManifestPath == "" {
+		var err error
+		opts.ManifestPath, err = defaultManifestPath()
+		if err != nil {
+			return nil, err
+		}
+	}
+	corpusPath, err := Fetch(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return loadCachedCorpus(opts.ManifestPath, corpusPath)
 }
 
 // Corpus returns the stratified real-world evaluation corpus described by
-// internal/benchmarks/corpus.json, downloading and SHA-256-verifying it into
+// internal/eval/corpus.json, downloading and SHA-256-verifying it into
 // the local user cache on first use. Callers must not modify the returned slice.
 func Corpus(tb testing.TB) []CorpusEntry {
 	tb.Helper()
 	path := manifestPath(tb)
 	corpusOnce.Do(func() {
-		var corpusPath string
-		corpusPath, corpusErr = Fetch(context.Background(), FetchOptions{
+		corpusEntries, corpusErr = LoadCorpus(context.Background(), FetchOptions{
 			ManifestPath: path,
 			Logf:         tb.Logf,
 		})
-		if corpusErr != nil {
-			return
-		}
-		corpusEntries, corpusErr = loadCachedCorpus(path, corpusPath)
 	})
 	if corpusErr != nil {
-		tb.Fatalf("benchdata: %v (run `go run ./internal/cmd/fetchbenchdata` to populate the local cache)", corpusErr)
+		tb.Fatalf("benchdata: %v (run `(cd internal/eval && go run . corpus fetch)` to populate the local cache)", corpusErr)
 	}
 	return corpusEntries
 }
@@ -289,21 +306,25 @@ func loadCachedCorpus(manifestPath, corpusPath string) ([]CorpusEntry, error) {
 			(idxInStratum*me.StratumTotal)/me.StratumSamples
 
 		entries = append(entries, CorpusEntry{
-			ID:   me.ID,
-			Reps: reps,
-			N:    me.N,
-			M:    me.M,
-			DMin: me.DMin,
-			X:    xb,
-			Y:    yb,
+			ID:      me.ID,
+			Stratum: me.Stratum,
+			Repo:    me.Repo,
+			File:    me.File,
+			Weight:  float64(me.StratumTotal) / float64(me.StratumSamples),
+			Reps:    reps,
+			N:       me.N,
+			M:       me.M,
+			DMin:    me.DMin,
+			X:       xb,
+			Y:       yb,
 		})
 	}
 	return entries, nil
 }
 
-// repoRoot returns the root directory of the znkr.io/diff repository, walking
+// RepoRoot returns the root directory of the znkr.io/diff repository, walking
 // up from dir until go.mod for module znkr.io/diff is found.
-func repoRoot(dir string) (string, error) {
+func RepoRoot(dir string) (string, error) {
 	for {
 		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 		if err == nil && moduleLine.Match(data) {

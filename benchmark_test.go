@@ -24,14 +24,24 @@ import (
 func benchmarkGenericCorpus(b *testing.B, run func(x, y []string)) {
 	b.Helper()
 	for _, c := range []struct {
-		name string
-		opts benchdata.Options
+		name   string
+		lo, hi int
 	}{
-		{"all", benchdata.Options{}},
-		{"small", benchdata.Options{MaxSize: 64 << 10}},
+		{"all", 0, 1 << 30},
+		{"0-99", 0, 99},
+		{"100-999", 100, 999},
+		{"1k-9.9k", 1000, 9999},
+		{"10k-99k", 10000, 99999},
+		{"100k+", 100000, 1 << 30},
 	} {
 		b.Run(c.name, func(b *testing.B) {
-			benchdata.RunLines(b, c.opts, run)
+			opts := benchdata.Options{
+				Filter: func(e benchdata.CorpusEntry) bool {
+					nm := e.N + e.M
+					return nm >= c.lo && nm <= c.hi
+				},
+			}
+			benchdata.RunLines(b, opts, run)
 		})
 	}
 }
