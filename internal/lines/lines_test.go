@@ -16,6 +16,7 @@ package lines
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,9 +24,12 @@ import (
 	"znkr.io/diff/internal/benchdata"
 	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/mem"
+	"znkr.io/diff/internal/pool"
 )
 
-func splitOne[T string | []byte](s T) Lines { return splitLines(mem.Of(s), 0, 0, 0, 0) }
+func splitOne[T string | []byte](s T) Lines {
+	return splitLines(mem.Of(s), spanSize{}, spanSize{})
+}
 
 func TestSplitLines(t *testing.T) {
 	tests := []struct {
@@ -100,6 +104,53 @@ func TestSplitLinesLong(t *testing.T) {
 			t.Fatalf("splitOne(%q) lines differ [-want, +got]:\n%s", s, diff)
 		}
 		l.Release()
+	}
+}
+
+// Exercise every byte offset 0..127 across single, consecutive, and
+// alternating newline patterns to cover 16B/32B/64B SIMD lanes, mask
+// extraction on amd64/arm64, and scalar tail boundaries.
+func TestSplitNewlineOffsets(t *testing.T) {
+	buf := make([]byte, 129)
+	for i := range buf {
+		buf[i] = 'a'
+	}
+	for n := 1; n <= 129; n++ {
+		s := string(buf[:n])
+		l := splitOne(s)
+		if got := all(&l); len(got) != 1 || got[0] != s {
+			t.Fatalf("splitOne(no-nl len=%d) = %q, want [%q]", n, got, s)
+		}
+		l.Release()
+	}
+	for pos := range 128 {
+		buf[pos] = '\n'
+		s := string(buf[:128])
+		l := splitOne(s)
+		want := strings.SplitAfter(s, "\n")
+		if want[len(want)-1] == "" {
+			want = want[:len(want)-1]
+		}
+		if diff := cmp.Diff(want, all(&l)); diff != "" {
+			t.Fatalf("splitOne(single nl at %d) differs:\n%s", pos, diff)
+		}
+		l.Release()
+
+		if pos+1 < 128 {
+			buf[pos+1] = '\n'
+			s2 := string(buf[:128])
+			l2 := splitOne(s2)
+			want2 := strings.SplitAfter(s2, "\n")
+			if want2[len(want2)-1] == "" {
+				want2 = want2[:len(want2)-1]
+			}
+			if diff := cmp.Diff(want2, all(&l2)); diff != "" {
+				t.Fatalf("splitOne(pair nl at %d) differs:\n%s", pos, diff)
+			}
+			l2.Release()
+			buf[pos+1] = 'a'
+		}
+		buf[pos] = 'a'
 	}
 }
 
@@ -213,6 +264,72 @@ func TestSplitExamples(t *testing.T) {
 		}
 		xl.Release()
 		yl.Release()
+	}
+}
+
+func TestSplitSpanTightBuffer(t *testing.T) {
+	lengths := []int{0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 256, 513}
+	initExtras := []int{0, 1, 15, 31, 32, 64}
+	const prefixPad = "xxxx\n"
+	const suffixPad = "yyyy\n"
+	lo := len(prefixPad)
+
+	for _, n := range lengths {
+		patterns := []string{
+			strings.Repeat("\n", n),
+		}
+		if n > 0 {
+			patterns = append(patterns,
+				strings.Repeat("\n", n-1)+"a",
+				strings.Repeat("a\nbb\n\nccc", n/9+1)[:n],
+			)
+		}
+		for _, span := range patterns {
+			s := prefixPad + span + suffixPad
+			hi := lo + len(span)
+			for _, isEOF := range []bool{false, true} {
+				var want []int
+				for i := range len(span) {
+					if span[i] == '\n' {
+						want = append(want, lo+i+1)
+					}
+				}
+				if isEOF && len(span) > 0 && span[len(span)-1] != '\n' {
+					want = append(want, hi)
+				}
+				for _, k0 := range []int{1, 4} {
+					for _, reserveTail := range []int{0, 7} {
+						for _, extra := range initExtras {
+							b := make([]int, k0+extra)
+							for i := range k0 {
+								b[i] = -(i + 1)
+							}
+							b[k0-1] = lo
+							b, k := splitSpan(b, k0, mem.UnsafeString(s), lo, hi, reserveTail, isEOF)
+							for i := range k0 - 1 {
+								if b[i] != -(i + 1) {
+									t.Fatalf("len=%d isEOF=%v k0=%d reserve=%d extra=%d: b[%d] = %d, want %d",
+										n, isEOF, k0, reserveTail, extra, i, b[i], -(i + 1))
+								}
+							}
+							if b[k0-1] != lo {
+								t.Fatalf("len=%d isEOF=%v k0=%d reserve=%d extra=%d: b[k0-1] = %d, want %d",
+									n, isEOF, k0, reserveTail, extra, b[k0-1], lo)
+							}
+							if n > 0 && k+reserveTail > len(b) {
+								t.Fatalf("len=%d isEOF=%v k0=%d reserve=%d extra=%d: k+reserveTail = %d > len(b) = %d",
+									n, isEOF, k0, reserveTail, extra, k+reserveTail, len(b))
+							}
+							if !slices.Equal(b[k0:k], want) {
+								t.Fatalf("len=%d isEOF=%v k0=%d reserve=%d extra=%d: got %v, want %v",
+									n, isEOF, k0, reserveTail, extra, b[k0:k], want)
+							}
+							pool.Ints.Put(b)
+						}
+					}
+				}
+			}
+		}
 	}
 }
 

@@ -18,6 +18,9 @@ package lines
 
 import (
 	"math/bits"
+	"runtime"
+	"sync"
+	"unsafe"
 
 	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/mem"
@@ -48,108 +51,12 @@ type Lines struct {
 // results when they are no longer needed.
 func Split[T string | []byte](x, y T, dst []block.Block) (xl, yl Lines, active []block.Block) {
 	xs, ys := mem.Of(x), mem.Of(y)
-
-	// Comparing bytes finds the common prefix and suffix without splitting
-	// their lines. They consist of whole lines in both x and y, and they are
-	// the longest such prefix and suffix.
-	p := commonPrefix(xs, ys)
-	p = xs[:p].LastIndexByte('\n') + 1
-	q := commonSuffix(xs[p:], ys[p:])
-	if q > 0 && !(lineStart(xs, len(xs)-q) && lineStart(ys, len(ys)-q)) {
-		// The suffix starts in the middle of a line in x or y. Both have the
-		// same bytes after the next newline, so starting after it is a line
-		// start in both.
-		if i := xs[len(xs)-q:].IndexByte('\n'); i < 0 {
-			q = 0
-		} else {
-			q -= i + 1
-		}
-	}
-	prefixLines := xs[:p].Count("\n")
-	suffixLines := countLines(xs[len(xs)-q:])
-	xl, yl = splitLines(xs, p, q, prefixLines, suffixLines), splitLines(ys, p, q, prefixLines, suffixLines)
-	if b := block.Make(0, 0, xl.Len(), yl.Len()).Trim(prefixLines, suffixLines); !b.Empty() {
+	prefix, suffix := trim(xs, ys)
+	xl, yl = splitBlock(xs, ys, prefix, suffix)
+	if b := block.Make(0, 0, xl.Len(), yl.Len()).Trim(prefix.lines, suffix.lines); !b.Empty() {
 		dst = append(dst, b)
 	}
 	return xl, yl, dst
-}
-
-// splitLines returns the lines of s. The first prefixLines end at byte
-// prefixBytes and the last suffixLines start suffixBytes before the end of s.
-// Only the boundaries of the lines between them are computed.
-func splitLines(s mem.UnsafeString, prefixBytes, suffixBytes, prefixLines, suffixLines int) Lines {
-	mid := s[prefixBytes : len(s)-suffixBytes]
-	n := prefixLines + countLines(mid) + suffixLines
-	// b[prefixLines] is the start of mid and b[n-suffixLines] is its end.
-	// lineStarts writes the boundaries between them, plus one element after
-	// the last newline in mid, so b has one element of slack. That element and
-	// a newline at the end of mid both land at or after b[n-suffixLines],
-	// which is set after lineStarts.
-	b := pool.Ints.GetUncleared(n + 2)
-	b[prefixLines] = prefixBytes
-	lineStarts(mid, prefixBytes, b[prefixLines+1:])
-	b[n-suffixLines] = len(s) - suffixBytes
-	return Lines{s: s, b: b[:n+1], lo: prefixLines, hi: n - suffixLines}
-}
-
-// lineStarts stores off plus the offset after each newline in s in starts, and
-// then one more value. starts must have room for the number of newlines in s
-// plus one.
-func lineStarts(s mem.UnsafeString, off int, starts []int) {
-	k, i := 0, 0
-	// Two words per iteration halve the loop overhead. More don't help.
-	for ; i+16 <= len(s); i += 16 {
-		w := s[i : i+16]
-		m0, m1 := newlineMask(w[:8]), newlineMask(w[8:])
-		k = storeStarts(starts, k, off+i, m0)
-		k = storeStarts(starts, k, off+i+8, m1)
-	}
-	for ; i+8 <= len(s); i += 8 {
-		k = storeStarts(starts, k, off+i, newlineMask(s[i:i+8]))
-	}
-	for ; i < len(s); i++ {
-		if s[i] == '\n' {
-			starts[k] = off + i + 1
-			k++
-		}
-	}
-}
-
-// newlineMask reads the 8 bytes of w as a little-endian word and returns a
-// mask with the high bit set in each byte that is a newline.
-func newlineMask(w mem.UnsafeString) uint64 {
-	const lo7 = 0x7f7f7f7f7f7f7f7f
-	const newlines = 0x0a0a0a0a0a0a0a0a
-	_ = w[7]
-	v := uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 |
-		uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
-
-	// After the xor, newline bytes are zero. For each byte, (v&lo7 + lo7) sets
-	// the high bit if any of the low 7 bits is set, without carrying into the
-	// next byte; or-ing v adds the byte's own high bit, and or-ing lo7 sets the
-	// low bits. The complement has the high bit set exactly in the bytes that
-	// are newlines, and no other bits.
-	v ^= newlines
-	return ^((v&lo7 + lo7) | v | lo7)
-}
-
-// storeStarts stores pos plus the offset after each newline in the word that
-// m is the [newlineMask] of in starts, starting at starts[k], and returns the
-// index after the last one. It may also write starts[k] if m is zero.
-func storeStarts(starts []int, k, pos int, m uint64) int {
-	// Most words contain no newline or one. storeStarts stores the position of
-	// the first newline even if there is none, and advances k only if there is
-	// one: (m | -m) >> 63 is 1 for any nonzero m. If m is zero, the stored
-	// value is junk that the next store overwrites. A branch on whether m is
-	// zero is mispredicted about once per line, which costs more than the
-	// store. Only words with more than one newline take the loop.
-	starts[k] = pos + bits.TrailingZeros64(m)/8 + 1
-	k += int((m | -m) >> 63)
-	for m &= m - 1; m != 0; m &= m - 1 {
-		starts[k] = pos + bits.TrailingZeros64(m)/8 + 1
-		k++
-	}
-	return k
 }
 
 // Release returns the memory of l to a pool. The caller must not use l after
@@ -183,6 +90,9 @@ func (l *Lines) Span(i int) (start, end int) {
 
 // Size returns the number of bytes in lines [i, j).
 func (l *Lines) Size(i, j int) int {
+	if i == j {
+		return 0
+	}
 	if i < l.lo || j > l.hi {
 		l.extend(i, j)
 	}
@@ -209,44 +119,156 @@ func (l *Lines) extend(i, j int) {
 	}
 }
 
-// countLines returns the number of lines in s. The last line may be missing a
-// newline character.
-func countLines(s mem.UnsafeString) int {
-	n := s.Count("\n")
-	if len(s) > 0 && s[len(s)-1] != '\n' {
-		n++
-	}
-	return n
+// spanSize holds the byte length and line count of a text span.
+type spanSize struct {
+	bytes int
+	lines int
 }
 
-// lineStart reports whether a line starts at s[i].
-func lineStart(s mem.UnsafeString, i int) bool { return i == 0 || s[i-1] == '\n' }
+// trim returns the byte lengths and line counts of the longest
+// non-overlapping common prefix and suffix of whole lines in xs and ys,
+// leaving the active spans at xs[prefix.bytes:len(xs)-suffix.bytes] and
+// ys[prefix.bytes:len(ys)-suffix.bytes].
+func trim(xs, ys mem.UnsafeString) (prefix, suffix spanSize) {
+	// Compare bytes and count newlines in one pass without splitting lines.
+	prefix = commonPrefix(string(xs), string(ys))
+	if prefix.bytes > 0 {
+		// Trim to the end of the last complete line; prefix.lines already
+		// counts only '\n' bytes, so it stays accurate.
+		prefix.bytes = xs[:prefix.bytes].LastIndexByte('\n') + 1
+	}
+	suffix = commonSuffix(string(xs[prefix.bytes:]), string(ys[prefix.bytes:]))
+	if suffix.bytes > 0 && !(isLineStartAt(xs, len(xs)-suffix.bytes) && isLineStartAt(ys, len(ys)-suffix.bytes)) {
+		// The suffix starts in the middle of a line in x or y. Both have the
+		// same bytes after the next newline, so starting after it is a line
+		// start in both.
+		if i := xs[len(xs)-suffix.bytes:].IndexByte('\n'); i < 0 {
+			suffix = spanSize{}
+		} else {
+			suffix.bytes -= i + 1
+			suffix.lines--
+		}
+	}
+	if suffix.bytes > 0 && xs[len(xs)-1] != '\n' {
+		// commonSuffix counts '\n' bytes; add the final line if it has no trailing newline.
+		suffix.lines++
+	}
+	return prefix, suffix
+}
 
-// commonPrefix returns the length of the common prefix of a and b.
-func commonPrefix(a, b mem.UnsafeString) int {
-	n := min(len(a), len(b))
+// splitBlock splits xs and ys into [Lines], computing line boundaries only for
+// the active spans between prefix and suffix.
+func splitBlock(xs, ys mem.UnsafeString, prefix, suffix spanSize) (Lines, Lines) {
+	if (len(xs)-prefix.bytes-suffix.bytes)+(len(ys)-prefix.bytes-suffix.bytes) < 1<<20 || runtime.GOMAXPROCS(0) <= 1 {
+		return splitLines(xs, prefix, suffix), splitLines(ys, prefix, suffix)
+	}
+	var yl Lines
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		yl = splitLines(ys, prefix, suffix)
+	})
+	xl := splitLines(xs, prefix, suffix)
+	wg.Wait()
+	return xl, yl
+}
+
+// splitLines splits s into [Lines], computing line boundaries only for
+// s[prefix.bytes : len(s)-suffix.bytes]. Boundaries in prefix and suffix are
+// computed lazily on access.
+func splitLines(s mem.UnsafeString, prefix, suffix spanSize) Lines {
+	endPos := len(s) - suffix.bytes
+	activeBytes := endPos - prefix.bytes
+	if activeBytes == 0 {
+		// All of s is in the common prefix and suffix; nothing remains to split.
+		n := prefix.lines + suffix.lines
+		b := pool.Ints.GetUncleared(n + 1)
+		b[prefix.lines] = prefix.bytes
+		return Lines{s: s, b: b, lo: prefix.lines, hi: prefix.lines}
+	}
+	// Estimate 1 line per 16 bytes for typical text, floored at 4096 (capped at
+	// activeBytes) so inputs up to 4 KiB fit in one pass even if every byte is '\n'.
+	est := min(activeBytes, max(activeBytes/16, 4096))
+	b := pool.Ints.GetUncleared(prefix.lines + 1 + est + suffix.lines + splitSpanHeadroom)
+	b = b[:cap(b)]
+	b[prefix.lines] = prefix.bytes
+	b, k := splitSpan(b, prefix.lines+1, s, prefix.bytes, endPos, suffix.lines, suffix.bytes == 0)
+	hi := k - 1
+	b[hi] = endPos
+	n := hi + suffix.lines
+	return Lines{s: s, b: b[:n+1], lo: prefix.lines, hi: hi}
+}
+
+const (
+	// splitUnit is the byte stride of lineStarts (64 bytes = 1 uint64 mask).
+	splitUnit = 64
+
+	// splitTailMargin is the trailing slot splitSpan reserves beyond
+	// reserveTail so an unterminated final line (isEOF) fits without growing.
+	splitTailMargin = 1
+
+	// splitSpanHeadroom is the extra capacity splitSpan needs beyond the
+	// expected line count to finish without growing near the end of a span.
+	splitSpanHeadroom = splitUnit + splitTailMargin
+)
+
+// splitSpan appends line end offsets of s[lo:hi] into b starting at index k
+// (where b[k-1] == lo), growing b if needed while keeping reserveTail free
+// slots at the end. If isEOF is true and hi > lo and s[hi-1] != '\n', it
+// appends hi as the final unterminated line boundary.
+func splitSpan(b []int, k int, s mem.UnsafeString, lo, hi, reserveTail int, isEOF bool) ([]int, int) {
+	spanLen := hi - lo
+	if spanLen == 0 {
+		return b, k
+	}
+	span := unsafe.Slice(unsafe.StringData(string(s[lo:hi])), spanLen)
+
+	const unitMask = ^(splitUnit - 1)
+
 	i := 0
-	// Compare blocks first, which uses the runtime's vectorized comparison.
-	const block = 256
-	for i+block <= n && a[i:i+block] == b[i:i+block] {
-		i += block
+	for i+splitUnit <= spanLen {
+		avail := len(b) - reserveTail - splitTailMargin - k
+		if avail < splitUnit {
+			want := (spanLen-i)/16 + splitUnit
+			b = pool.Ints.Grow(b[:k], want+reserveTail+splitTailMargin)
+			b = b[:cap(b)]
+			avail = len(b) - reserveTail - splitTailMargin - k
+		}
+		n := min((spanLen-i)&unitMask, avail&unitMask)
+		k += lineStarts(span[i:i+n], lo+i+1, b[k:k+n])
+		i += n
 	}
-	for i < n && a[i] == b[i] {
-		i++
+	if rem := spanLen - i; rem > 0 {
+		if need := rem + reserveTail + splitTailMargin; need > len(b)-k {
+			b = pool.Ints.Grow(b[:k], need)
+			b = b[:cap(b)]
+		}
+		for ; i < spanLen; i++ {
+			if span[i] == '\n' {
+				b[k] = lo + i + 1
+				k++
+			}
+		}
 	}
-	return i
+	if isEOF && span[spanLen-1] != '\n' {
+		if need := 1 + reserveTail; need > len(b)-k {
+			b = pool.Ints.Grow(b[:k], need)
+			b = b[:cap(b)]
+		}
+		b[k] = hi
+		k++
+	}
+	return b, k
 }
 
-// commonSuffix returns the length of the common suffix of a and b.
-func commonSuffix(a, b mem.UnsafeString) int {
-	n := min(len(a), len(b))
-	i := 0
-	const block = 256
-	for i+block <= n && a[len(a)-i-block:len(a)-i] == b[len(b)-i-block:len(b)-i] {
-		i += block
+func drainMask(dst []int, k, pos int, mask uint64) int {
+	for {
+		dst[k] = pos + bits.TrailingZeros64(mask)
+		k++
+		if mask &= mask - 1; mask == 0 {
+			return k
+		}
 	}
-	for i < n && a[len(a)-i-1] == b[len(b)-i-1] {
-		i++
-	}
-	return i
 }
+
+// isLineStartAt reports whether a line starts at s[i].
+func isLineStartAt(s mem.UnsafeString, i int) bool { return i == 0 || s[i-1] == '\n' }
