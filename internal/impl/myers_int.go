@@ -23,7 +23,7 @@ import (
 
 // myersInt holds the diagonal frontier workspace for linear-space Myers and
 // Potential-Guided Bidirectional Myers-Wu over dense integer slices.
-// Result-vector marking is owned by [solverInt].
+// Result-vector marking and Bit-LCS handoff are owned by [solverInt].
 //
 // Kept separate from [myersFunc] so the integer sweep helpers compile without
 // generic/callback overhead or inner-loop stack spills on amd64 and arm64.
@@ -34,13 +34,19 @@ type myersInt struct {
 	costLimit int
 }
 
-// prepare configures m to search sub-blocks of b, sizing the frontier buffer for at least
-// max(minDiag, diagonals) so repeated anchor active do not re-allocate while
-// keeping vf/vb tightly sliced to the active block.
+// prepare configures m to search sub-blocks of x[b.X0:b.X1] vs y[b.Y0:b.Y1],
+// sizing the frontier buffer for at least max(minDiag, diagonals) so repeated
+// anchor blocks do not re-allocate while keeping vf/vb tightly sliced to the
+// active block.
 func (m *myersInt) prepare(x, y []int, b block.Block, minDiag, costDiag int) {
 	diagonals := b.Size()
 	vlen := diagonals + 3
-	m.vf, m.vb = allocFrontierBuf(m.vf, vlen, 2*(max(minDiag, diagonals)+3))
+	if cap(m.vf) < 2*vlen {
+		m.vf, m.vb = allocFrontierBuf(m.vf, vlen, 2*(max(minDiag, diagonals)+3))
+	} else {
+		buf := m.vf[:2*vlen]
+		m.vf, m.vb = buf[:vlen], buf[vlen:]
+	}
 	m.x = x
 	m.y = y
 	m.v0 = (b.Y1 - b.X0) + 1
@@ -60,9 +66,10 @@ func (m *myersInt) swapXY() {
 	m.v0 = len(m.vf) - 1 - m.v0
 }
 
-// splitMyers splits b using symmetric bidirectional Myers. Both ranges of b
-// must be non-empty with no common prefix or suffix.
-func (m *myersInt) splitMyers(b block.Block, optimal bool) splitResult {
+// splitMyers splits b using symmetric bidirectional Myers. It returns outcome
+// [splitTryBitLCS] if the search hits its Bit-LCS crossover budget. Both ranges
+// of b must be non-empty with no common prefix or suffix.
+func (m *myersInt) splitMyers(b block.Block, optimal, allowBitLCS bool) splitResult {
 	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 	N, M := smax-smin, tmax-tmin
 	x, y := m.x[:smax], m.y[:tmax]
@@ -79,7 +86,6 @@ func (m *myersInt) splitMyers(b block.Block, optimal bool) splitResult {
 
 	vf[v0+fmid] = smin
 	vb[v0+bmid] = smax
-	nextGoodDiag := goodDiagCostLimit
 	for d := 1; ; d++ {
 		fmin = stepFrontierLo(vf, v0, fmin, kmin, math.MinInt)
 		fmax = stepFrontierHi(vf, v0, fmax, kmax, math.MinInt)
@@ -103,22 +109,11 @@ func (m *myersInt) splitMyers(b block.Block, optimal bool) splitResult {
 			}
 		}
 
+		if (d&31) == 0 && allowBitLCS && shouldBailMyers(d, b, vf[v0+fmid], vb[v0+bmid]) {
+			return splitResult{outcome: splitTryBitLCS}
+		}
 		if optimal {
 			continue
-		}
-
-		// Heuristic (GOOD_DIAGONAL): Once d reaches goodDiagCostLimit, scan for
-		// a long diagonal to split the search space. When no diagonal exceeds
-		// the 4*d progress threshold, skip the next 15 steps to avoid scanning
-		// the frontier on every step of dissimilar inputs.
-		if d >= nextGoodDiag {
-			r, ok, anyProgress := myersGoodDiagonal(vf, vb, v0, fmin, fmax, bmin, bmax, fmid, bmid, b, d)
-			if ok {
-				return r
-			}
-			if !anyProgress {
-				nextGoodDiag = d + 16
-			}
 		}
 
 		// Heuristic (TOO_EXPENSIVE): Abort the search once d reaches costLimit.
@@ -171,9 +166,10 @@ func myersSweepBackward(xb, yb, wb []int, k0, smin1 int) {
 }
 
 // splitWu splits b (with b.X1-b.X0 >= b.Y1-b.Y0 >= 2) using Potential-Guided
-// Bidirectional Myers-Wu. It returns outcome [splitSubseq] when P == 0. Both
-// ranges of b must have no common prefix or suffix.
-func (m *myersInt) splitWu(b block.Block, optimal bool) splitResult {
+// Bidirectional Myers-Wu. It returns outcome [splitSubseq] when P == 0, or
+// [splitTryBitLCS] if the search hits its Bit-LCS crossover budget. Both ranges
+// of b must have no common prefix or suffix.
+func (m *myersInt) splitWu(b block.Block, optimal, allowBitLCS bool) splitResult {
 	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 	delta := (smax - smin) - (tmax - tmin)
 	x, y := m.x[:smax], m.y[:tmax]
@@ -195,7 +191,6 @@ func (m *myersInt) splitWu(b block.Block, optimal bool) splitResult {
 	vb[v0+fmid-1] = wuPosInf
 	vb[v0+bmid+1] = wuPosInf
 
-	const goodDiagBudget = uint64(goodDiagCostLimit) * uint64(goodDiagCostLimit)
 	tooExpBudget := uint64(m.costLimit) * uint64(m.costLimit) / 2
 
 	flmin, frmax := fmid, bmid
@@ -262,20 +257,13 @@ func (m *myersInt) splitWu(b block.Block, optimal bool) splitResult {
 			return splitResult{mid: wuBandSplitBackward(m.x, m.y, b, vb, v0, fmid-1+w), opt0: optimal, opt1: optimal}
 		}
 
-		if !optimal {
-			wuCells := 2 * uint64(q) * (uint64(delta) + 2*uint64(q))
-			if wuCells >= goodDiagBudget {
-				prevCells := 2 * uint64(q-1) * (uint64(delta) + 2*uint64(q-1))
-				if prevCells < goodDiagBudget || (q&3) == 0 {
-					eqInt := func(a, b int) bool { return a == b }
-					if r, ok := wuGoodDiagonal(m.x, m.y, b, vf, vb, v0, flmin, frmax, blmin, brmax, fmid, bmid, goodDiagMagic*max(q, 16), eqInt); ok {
-						return r
-					}
-				}
+		if allowBitLCS && ((q&15) == 0 || q == 2 || q == 4) {
+			if shouldBailWu(q, delta, b, vf[v0+bmid]-bmid, vb[v0+fmid]-fmid) {
+				return splitResult{outcome: splitTryBitLCS}
 			}
-			if wuCells >= tooExpBudget {
-				return wuTooExpensive(vf, vb, v0, flmin, frmax, blmin, brmax, fmid, bmid, b)
-			}
+		}
+		if !optimal && 2*uint64(q)*(uint64(delta)+2*uint64(q)) >= tooExpBudget {
+			return wuTooExpensive(vf, vb, v0, flmin, frmax, blmin, brmax, fmid, bmid, b)
 		}
 	}
 }

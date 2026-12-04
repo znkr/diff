@@ -383,10 +383,10 @@ func (p PanicValue) String() string {
  	g.wg.Wait()
  	if g.cancel != nil {
  		g.cancel(g.err)
-+	}
+ 	}
 +	if g.panicValue != nil {
 +		panic(g.panicValue)
- 	}
++	}
 +	if g.abnormal {
 +		runtime.Goexit()
 +	}
@@ -453,15 +453,14 @@ func (p PanicValue) String() string {
  			g.errOnce.Do(func() {
  				g.err = err
  				if g.cancel != nil {
-@@ -100,20 +151,8 @@
- 			return false
+@@ -101,19 +152,7 @@
  		}
  	}
--
+ 
 -	g.wg.Add(1)
 -	go func() {
 -		defer g.done()
- 
+-
 -		if err := f(); err != nil {
 -			g.errOnce.Do(func() {
 -				g.err = err
