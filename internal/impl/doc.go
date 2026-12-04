@@ -213,6 +213,106 @@
 // algorithm. Information Processing Letters 35(6), 317-323 (1990).
 // https://doi.org/10.1016/0020-0190(90)90035-V
 //
+// # Bit-Parallel LCS Algorithm
+//
+// When two integer-ID sequences have a large edit distance (D close to N + M),
+// both Myers' O((N + M) * D) search and Wu's O((N + M) * (P + 1)) search
+// degrade toward quadratic O(N * M) scalar work. For comparable inputs mapped
+// to dense integer IDs, this package falls back to an exact, linear-space
+// bit-parallel Longest Common Subsequence (LCS) algorithm that computes 64
+// dynamic-programming cells per machine word in O(N * M / 64) time using
+// Hirschberg's divide-and-conquer scheme.
+//
+// Assume N <= M (the N > M case swaps x and y). Instead of storing the full
+// table L[j][i] = LCS(x[:i], y[:j]), the algorithm stores only the differences
+// along x in an inverted bit-vector S of length N, packed into W = ceil(N / 64)
+// 64-bit words:
+//
+//	bit i of S is 1  iff  L[j][i+1] == L[j][i]      (flat step)
+//	bit i of S is 0  iff  L[j][i+1] == L[j][i] + 1  (LCS increases by 1)
+//
+// Initially (j = 0), L[0][i] = 0 for all i, so every bit of S is 1. For each
+// symbol e in x, precompute its match bitmask Pe[e] where bit i is 1 iff
+// x[i] == e. Advancing S by one element y[j] = e applies the Crochemore/Hyyrö
+// recurrence:
+//
+//	u = S & Pe[e]
+//	S' = (S + u) | (S ^ u)
+//
+// Each 1-bit in u marks a position i where x[i] == e and L[j][i+1] == L[j][i],
+// so matching x[i] with y[j] raises L[j+1][i+1] by 1. Adding u to S clears that
+// bit from 1 to 0 and carries through any run of consecutive 1-bits until the
+// next 0-bit (where L already stepped up), setting that 0-bit to 1 and stopping
+// the carry. ORing with (S ^ u) restores every 1-bit in S that did not match.
+// Multi-word addition propagates carries across 64-bit word boundaries.
+//
+// Running the recurrence from j = 0 to M keeps only one row S in O(N) space,
+// which yields the length LCS(x, y) (the number of 0-bits in S) but not the
+// alignment itself. To recover the edits in linear space, Hirschberg's
+// divide-and-conquer algorithm (1975) finds a Hirschberg split (i*, m) on an
+// optimal alignment.
+//
+// Fix the midpoint m = M / 2 of y. Every LCS of (x, y) crosses row m at some
+// column i in [0, N], splitting into a prefix LCS on (x[:i], y[:m]) and a
+// suffix LCS on (x[i:], y[m:]):
+//
+//	LCS(x, y) = max_{0 <= i <= N} ( LCS(x[:i], y[:m]) + LCS(x[i:], y[m:]) )
+//
+// Running the bit-parallel recurrence forward on (x, y[:m]) produces S_fwd,
+// where the count of 0-bits in S_fwd[:i] equals LCS(x[:i], y[:m]). Running the
+// recurrence backward on reversed (x, y[m:]) produces S_bwd, where the count of
+// 0-bits in S_bwd[:N-i] equals LCS(x[i:], y[m:]). Scanning i in [0, N] finds a
+// split column i* maximizing that sum (breaking ties closest to N / 2 for
+// balanced recursion). The Hirschberg split (i*, m) divides the problem into
+// two independent subproblems (x[:i*], y[:m]) and (x[i*:], y[m:]) with known
+// exact LCS lengths, which recurse until a terminal case (empty side, LCS = 0,
+// or one side is a subsequence of the other) marks the edits directly. Because
+// each level halves M while the child widths sum to N, total work across all
+// levels forms a geometric series bounded by 2 * (N * M / 64), preserving
+// O(N * M / 64) time in linear O(N + M) space.
+//
+// Two bounds prune the bit-vector scan without losing exactness. First, if
+// B >= N - LCS(x, y) is an upper bound on the number of unmatched elements in
+// x, then at step j of the forward scan no optimal alignment can match x[i]
+// with y[j] for i > j + B: at most j elements of x[:i] can match y[:j], leaving
+// at least i - j > B elements of x unmatched. Words past bit j + B stay all
+// 1-bits and are skipped. At the root, the longest increasing subsequence of
+// unique common symbols provides a sound lower bound on LCS(x, y); on recursive
+// calls, the parent passes exact B = min(N, M) - LCS.
+//
+// Second, once a contiguous prefix of bits 0..k-1 of S is all 0 (L[j][i] = i
+// for all i <= k), no earlier 1-bit exists to carry into those words and
+// S & Pe[e] is 0 there. Leading all-zero words therefore stay 0 for all
+// remaining steps and are skipped.
+//
+// Symbols that occur once in x need no W-word row in Pe: a single word update
+// plus carry propagation suffices. Multi-occurrence symbols restrict updates to
+// their active span of non-zero words in Pe, and consecutive symbols with
+// overlapping spans are processed together in one pass over S. On large inputs,
+// the forward and backward scans (and top-level recursive halves) run
+// concurrently across two cores. When the dense Pe table would exceed a fixed
+// memory cap on huge high-cardinality inputs, the recurrence runs in 64-element
+// strips of x instead, keeping working space linear in the input size while
+// preserving upper-band pruning and two-core parallelism.
+//
+// ## References:
+//
+// Hirschberg, D.S. A linear space algorithm for computing maximal common
+// subsequences. Communications of the ACM 18(6), 341-343 (1975).
+// https://doi.org/10.1145/360825.360861
+//
+// Myers, G. A fast bit-vector algorithm for approximate string matching based
+// on dynamic programming. Journal of the ACM 46(3), 395-415 (1999).
+// https://doi.org/10.1145/316542.316550
+//
+// Crochemore, M., Iliopoulos, C.S., Pinzon, Y.J., Reid, J.F. A fast and
+// practical bit-vector algorithm for the Longest Common Subsequence problem.
+// Information Processing Letters 80(6), 279-285 (2001).
+// https://doi.org/10.1016/S0020-0190(01)00182-X
+//
+// Hyyrö, H. Bit-parallel LCS-length computation revisited. Proc. 15th
+// Australasian Workshop on Combinatorial Algorithms (AWOCA 2004), 16-27.
+//
 // ## Heuristics
 //
 // ANCHORING: A heuristic used to anchor the diff around lines that are provably

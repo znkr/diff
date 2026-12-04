@@ -36687,10 +36687,7 @@ func main() {
  }
 +
 +var tests_int64 = []test_int64{
- 
--//go:noinline
--func xor_int8_1_ssa(a int8) int8 {
--	return a ^ 1
++
 +	test_int64{fn: add_Neg9223372036854775808_int64, fnname: "add_Neg9223372036854775808_int64", in: -9223372036854775808, want: 0},
 +	test_int64{fn: add_int64_Neg9223372036854775808, fnname: "add_int64_Neg9223372036854775808", in: -9223372036854775808, want: 0},
 +	test_int64{fn: add_Neg9223372036854775808_int64, fnname: "add_Neg9223372036854775808_int64", in: -9223372036854775807, want: 1},
@@ -37951,7 +37948,10 @@ func main() {
 +	test_int64{fn: xor_int64_9223372036854775807, fnname: "xor_int64_9223372036854775807", in: 9223372036854775806, want: 1},
 +	test_int64{fn: xor_9223372036854775807_int64, fnname: "xor_9223372036854775807_int64", in: 9223372036854775807, want: 0},
 +	test_int64{fn: xor_int64_9223372036854775807, fnname: "xor_int64_9223372036854775807", in: 9223372036854775807, want: 0}}
-+
+ 
+-//go:noinline
+-func xor_int8_1_ssa(a int8) int8 {
+-	return a ^ 1
 +type test_uint32 struct {
 +	fn     func(uint32) uint32
 +	fnname string
@@ -38141,10 +38141,7 @@ func main() {
  }
 +
 +var tests_int32 = []test_int32{
- 
--//go:noinline
--func xor_int8_126_ssa(a int8) int8 {
--	return a ^ 126
++
 +	test_int32{fn: add_Neg2147483648_int32, fnname: "add_Neg2147483648_int32", in: -2147483648, want: 0},
 +	test_int32{fn: add_int32_Neg2147483648, fnname: "add_int32_Neg2147483648", in: -2147483648, want: 0},
 +	test_int32{fn: add_Neg2147483648_int32, fnname: "add_Neg2147483648_int32", in: -2147483647, want: 1},
@@ -38697,7 +38694,10 @@ func main() {
 +	test_int32{fn: xor_int32_2147483647, fnname: "xor_int32_2147483647", in: 1, want: 2147483646},
 +	test_int32{fn: xor_2147483647_int32, fnname: "xor_2147483647_int32", in: 2147483647, want: 0},
 +	test_int32{fn: xor_int32_2147483647, fnname: "xor_int32_2147483647", in: 2147483647, want: 0}}
-+
+ 
+-//go:noinline
+-func xor_int8_126_ssa(a int8) int8 {
+-	return a ^ 126
 +type test_uint16 struct {
 +	fn     func(uint16) uint16
 +	fnname string
@@ -38885,12 +38885,12 @@ func main() {
 +	in     int16
 +	want   int16
  }
-+
-+var tests_int16 = []test_int16{
  
 -//go:noinline
 -func xor_int8_127_ssa(a int8) int8 {
 -	return a ^ 127
++var tests_int16 = []test_int16{
++
 +	test_int16{fn: add_Neg32768_int16, fnname: "add_Neg32768_int16", in: -32768, want: 0},
 +	test_int16{fn: add_int16_Neg32768, fnname: "add_int16_Neg32768", in: -32768, want: 0},
 +	test_int16{fn: add_Neg32768_int16, fnname: "add_Neg32768_int16", in: -32767, want: 1},
