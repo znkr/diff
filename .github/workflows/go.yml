@@ -12,13 +12,14 @@ on:
 jobs:
 
   test:
-    name: test (${{ matrix.go-version }})
+    name: test (${{ matrix.go-version }}, ${{ matrix.os }})
     strategy:
       matrix:
         # The module supports the two latest Go releases. Files for stable
         # have build constraints, so only the stable job builds them.
         go-version: [oldstable, stable]
-    runs-on: ubuntu-latest
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     env:
       # Fail instead of downloading a newer toolchain if go.mod requires one.
       GOTOOLCHAIN: local
