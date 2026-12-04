@@ -119,7 +119,7 @@ func diffInt(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
 
 	totalDiag := b.Size()
 	var s solverInt
-	s.init(p.x0, p.y0, p.xidx, p.yidx, rx, ry, totalDiag)
+	s.init(p.x0, p.y0, p.xidx, p.yidx, rx, ry, len(p.counts), totalDiag)
 
 	switch cfg.Mode {
 	case config.ModeMinimal:

@@ -35,7 +35,7 @@ func initTestSolverFunc[T any](x, y []T, eq func(a, b T) bool) (s solverFunc[T],
 	return
 }
 
-func initTestSolverInt(x, y []int) (s solverInt, b block.Block) {
+func initTestSolverInt(x, y []int, numIDs int) (s solverInt, b block.Block) {
 	b = trimBounds(x, y, block.Make(0, 0, len(x), len(y)))
 	xidx := make([]int, len(x))
 	for i := range xidx {
@@ -46,7 +46,7 @@ func initTestSolverInt(x, y []int) (s solverInt, b block.Block) {
 		yidx[i] = i
 	}
 	rx, ry := rvecs.Make(len(x), len(y))
-	s.init(x, y, xidx, yidx, rx, ry, (b.X1-b.X0)+(b.Y1-b.Y0))
+	s.init(x, y, xidx, yidx, rx, ry, numIDs, b.Size())
 	return
 }
 
@@ -154,7 +154,7 @@ func TestMyersCompare_commonPrefixSuffix(t *testing.T) {
 	for _, tt := range tests {
 		x, y := []byte(tt.x), []byte(tt.y)
 		m, _ := initTestSolverFunc(x, y, eq)
-		m.compare(block.Make(0, 0, len(x), len(y)).Trim(1, 1), true, eq)
+		m.solve(block.Make(0, 0, len(x), len(y)).Trim(1, 1), true, eq)
 		got := 0
 		for i := 1; i < len(x)-1; i++ {
 			if m.rx.Get(i) {
@@ -345,7 +345,7 @@ func TestMyersCompare_vArrayBounds(t *testing.T) {
 			if got, want := len(my.myers.vf), b.Size()+3; got != want {
 				t.Fatalf("len(vf) = %d, want %d", got, want)
 			}
-			my.compare(b, optimal, eq)
+			my.solve(b, optimal, eq)
 			rvecs.Release(my.rx, my.ry)
 			my.release()
 		}
@@ -445,7 +445,7 @@ func TestWuMinimalExact(t *testing.T) {
 		x, y := tc[0], tc[1]
 		want := dpEditDistance(x, y)
 
-		mi, b := initTestSolverInt(x, y)
+		mi, b := initTestSolverInt(x, y, 0)
 		mi.solveTrimmed(b, true)
 		gotInt := applyAndCount(t, x, y, mi.rx, mi.ry)
 		rvecs.Release(mi.rx, mi.ry)
@@ -455,7 +455,7 @@ func TestWuMinimalExact(t *testing.T) {
 		}
 
 		mg, b := initTestSolverFunc(x, y, eq)
-		mg.compare(b, true, eq)
+		mg.solveTrimmed(b, true, eq)
 		gotGen := applyAndCount(t, x, y, mg.rx, mg.ry)
 		rvecs.Release(mg.rx, mg.ry)
 		mg.release()
@@ -503,7 +503,7 @@ func TestWuDefaultHeuristics(t *testing.T) {
 	for _, tc := range [][2][]int{{a1, b1}, {b1, a1}} {
 		x, y := tc[0], tc[1]
 
-		mi, b := initTestSolverInt(x, y)
+		mi, b := initTestSolverInt(x, y, 100000)
 		mi.solveTrimmed(b, false)
 		editsInt := applyAndCount(t, x, y, mi.rx, mi.ry)
 		rvecs.Release(mi.rx, mi.ry)
@@ -513,7 +513,7 @@ func TestWuDefaultHeuristics(t *testing.T) {
 		}
 
 		mg, b := initTestSolverFunc(x, y, eq)
-		mg.compare(b, false, eq)
+		mg.solveTrimmed(b, false, eq)
 		editsGen := applyAndCount(t, x, y, mg.rx, mg.ry)
 		rvecs.Release(mg.rx, mg.ry)
 		mg.release()
@@ -525,7 +525,7 @@ func TestWuDefaultHeuristics(t *testing.T) {
 	for _, tc := range [][2][]int{{a2, b2}, {b2, a2}} {
 		x, y := tc[0], tc[1]
 
-		mi, b := initTestSolverInt(x, y)
+		mi, b := initTestSolverInt(x, y, 0)
 		mi.myers.costLimit = 320
 		mi.solveTrimmed(b, false)
 		applyAndCount(t, x, y, mi.rx, mi.ry)
@@ -534,7 +534,7 @@ func TestWuDefaultHeuristics(t *testing.T) {
 
 		mg, b := initTestSolverFunc(x, y, eq)
 		mg.myers.costLimit = 320
-		mg.compare(b, false, eq)
+		mg.solveTrimmed(b, false, eq)
 		applyAndCount(t, x, y, mg.rx, mg.ry)
 		rvecs.Release(mg.rx, mg.ry)
 		mg.release()

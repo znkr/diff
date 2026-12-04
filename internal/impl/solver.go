@@ -15,6 +15,9 @@
 package impl
 
 import (
+	"runtime"
+	"sync"
+
 	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/rvecs"
 )
@@ -25,28 +28,36 @@ import (
 //  1. Trivial shortcuts (0xM, Nx0, 1x1, and 1xN / Nx1 single-element scans)
 //  2. Linear-space Myers for near-square subproblems (|N - M| < 16)
 //  3. Potential-Guided Bidirectional Myers-Wu for asymmetric subproblems
+//  4. Bit-Parallel LCS with Hirschberg divide-and-conquer when Myers or Wu
+//     hits its crossover threshold, routing low-edit Hirschberg leaves back to
+//     Myers/Wu.
 //
-// Separating solverInt from myersInt keeps the frontier engine pure (free of
-// result-vector indirection) and avoids heap-allocating solver state.
+// Separating solverInt from myersInt and bitLCS keeps the frontier and
+// bit-vector engines pure (free of result-vector indirection or cross-engine
+// callbacks) and avoids heap-allocating solver state.
 type solverInt struct {
 	x, y       []int
 	xidx, yidx []int
 	rx, ry     rvecs.Vec
+	numIDs     int
 	costDiag   int
 	maxDiag    int
 	myers      myersInt
+	bitLCS     bitLCS
 }
 
-func (s *solverInt) init(x, y, xidx, yidx []int, rx, ry rvecs.Vec, totalDiag int) {
+func (s *solverInt) init(x, y, xidx, yidx []int, rx, ry rvecs.Vec, numIDs, totalDiag int) {
 	s.x, s.y = x, y
 	s.xidx, s.yidx = xidx, yidx
 	s.rx, s.ry = rx, ry
+	s.numIDs = numIDs
 	s.costDiag = totalDiag
 	s.maxDiag = totalDiag
 }
 
 func (s *solverInt) release() {
 	s.myers.release()
+	s.bitLCS.release()
 }
 
 // solve trims any common prefix/suffix of b and solves the remaining
@@ -61,58 +72,163 @@ func (s *solverInt) solveTrimmed(b block.Block, optimal bool) {
 	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, b) {
 		return
 	}
-	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
-		markSingleIndexed(s.rx, s.ry, s.x, s.y, s.xidx, s.yidx, b)
-		return
-	}
-	s.myers.prepare(s.x, s.y, b, s.maxDiag, s.costDiag)
-	s.compareTrimmed(b, optimal)
-}
-
-// compare recursively solves a sub-block within an already-prepared myersInt
-// workspace.
-func (s *solverInt) compare(b block.Block, optimal bool) {
-	s.compareTrimmed(trimBounds(s.x, s.y, b), optimal)
-}
-
-func (s *solverInt) compareTrimmed(b block.Block, optimal bool) {
-	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, b) {
-		return
-	}
 	N, M := b.X1-b.X0, b.Y1-b.Y0
 	if N == 1 || M == 1 {
 		markSingleIndexed(s.rx, s.ry, s.x, s.y, s.xidx, s.yidx, b)
 		return
 	}
+	s.myers.prepare(s.x, s.y, b, s.maxDiag, s.costDiag)
+
+	costLim := uint64(s.myers.costLimit)
+	allowBitLCS := s.numIDs > 0 && min(N, M) <= int(bitLCSPosMask) &&
+		(optimal || uint64(N)*uint64(M) <= costLim*costLim*bitLCSDefaultAreaFactor)
 
 	if N-M >= 16 {
-		r := s.myers.splitWu(b, optimal)
-		if r.outcome == splitSubseq {
+		r := s.myers.splitWu(b, optimal, allowBitLCS)
+		switch r.outcome {
+		case splitSubseq:
 			markSubseqIndexed(s.rx, s.x, s.y, s.xidx, b)
-			return
+		case splitTryBitLCS:
+			s.solveBitLCS(b, M, optimal, runtime.GOMAXPROCS(0) > 1)
+		default:
+			s.solve(b.Before(r.mid.X0, r.mid.Y0), r.opt0)
+			s.solve(b.After(r.mid.X1, r.mid.Y1), r.opt1)
 		}
-		s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0)
-		s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1)
 		return
 	}
 
 	if M-N >= 16 {
 		s.myers.swapXY()
-		r := s.myers.splitWu(b.Swap(), optimal)
+		r := s.myers.splitWu(b.Swap(), optimal, allowBitLCS)
 		s.myers.swapXY()
-		if r.outcome == splitSubseq {
+		switch r.outcome {
+		case splitSubseq:
 			markSubseqIndexed(s.ry, s.y, s.x, s.yidx, b.Swap())
-			return
+		case splitTryBitLCS:
+			s.solveBitLCS(b, N, optimal, runtime.GOMAXPROCS(0) > 1)
+		default:
+			mid := r.mid.Swap()
+			s.solve(b.Before(mid.X0, mid.Y0), r.opt0)
+			s.solve(b.After(mid.X1, mid.Y1), r.opt1)
 		}
-		mid := r.mid.Swap()
-		s.compare(b.Before(mid.X0, mid.Y0), r.opt0)
-		s.compare(b.After(mid.X1, mid.Y1), r.opt1)
 		return
 	}
 
-	r := s.myers.splitMyers(b, optimal)
-	s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0)
-	s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1)
+	r := s.myers.splitMyers(b, optimal, allowBitLCS)
+	if r.outcome == splitTryBitLCS {
+		s.solveBitLCS(b, min(N, M), optimal, runtime.GOMAXPROCS(0) > 1)
+		return
+	}
+	s.solve(b.Before(r.mid.X0, r.mid.Y0), r.opt0)
+	s.solve(b.After(r.mid.X1, r.mid.Y1), r.opt1)
+}
+
+// solveBitLCS marks minimal edits for x[b.X0:b.X1] against y[b.Y0:b.Y1] using
+// bit-parallel LCS and Hirschberg divide-and-conquer. It requires
+// min(X1-X0, Y1-Y0) <= bitLCSPosMask and pBound >= min(X1-X0, Y1-Y0) - LCS.
+func (s *solverInt) solveBitLCS(b block.Block, pBound int, optimal, allowPar bool) {
+	x, y := s.x, s.y
+	b = trimBounds(x, y, b)
+	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, b) {
+		return
+	}
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
+	N, M := smax-smin, tmax-tmin
+
+	// Pack the shorter side into the bit-vector and split the longer side.
+	var sMid, tMid, fwdLCS, bwdLCS int
+	if N <= M {
+		tMid = tmin + M/2
+		sSplit, fl, bl := s.bitLCS.split(s.numIDs, x[smin:smax], y[tmin:tmax], min(pBound, N), allowPar)
+		sMid, fwdLCS, bwdLCS = smin+sSplit, fl, bl
+	} else {
+		sMid = smin + N/2
+		tSplit, fl, bl := s.bitLCS.split(s.numIDs, y[tmin:tmax], x[smin:smax], min(pBound, M), allowPar)
+		tMid, fwdLCS, bwdLCS = tmin+tSplit, fl, bl
+	}
+	if s.markKnownLCS(b, fwdLCS+bwdLCS) {
+		return
+	}
+
+	left := b.Before(sMid, tMid)
+	right := b.After(sMid, tMid)
+
+	if allowPar {
+		w1 := uint64(sMid-smin) * uint64(tMid-tmin)
+		w2 := uint64(smax-sMid) * uint64(tmax-tMid)
+		if w1 >= 250_000 && w2 >= 250_000 &&
+			fwdLCS > 0 && fwdLCS < min(sMid-smin, tMid-tmin) &&
+			bwdLCS > 0 && bwdLCS < min(smax-sMid, tmax-tMid) {
+			s.dispatchBitLCSParallel(left, right, fwdLCS, bwdLCS, optimal)
+			return
+		}
+	}
+
+	s.dispatchBitLCSChild(left, fwdLCS, optimal, allowPar)
+	s.dispatchBitLCSChild(right, bwdLCS, optimal, allowPar)
+}
+
+// markKnownLCS marks edits for b and reports whether its exact LCS length is
+// terminal (empty side, lcs == 0, or one side is a subsequence of the other).
+func (s *solverInt) markKnownLCS(b block.Block, lcs int) bool {
+	switch lcs {
+	case 0:
+		s.rx.SetSorted(s.xidx[b.X0:b.X1])
+		s.ry.SetSorted(s.yidx[b.Y0:b.Y1])
+	case b.X1 - b.X0:
+		markSubseqIndexed(s.ry, s.y, s.x, s.yidx, b.Swap())
+	case b.Y1 - b.Y0:
+		markSubseqIndexed(s.rx, s.x, s.y, s.xidx, b)
+	default:
+		return false
+	}
+	return true
+}
+
+// dispatchBitLCSParallel solves left and right concurrently across two
+// goroutines and merges the right side's edits into s.
+//
+// Outlined so the worker WaitGroup and temporary result vectors do not escape
+// solveBitLCS's frame on the sequential path.
+//
+//go:noinline
+func (s *solverInt) dispatchBitLCSParallel(left, right block.Block, fwdLCS, bwdLCS int, optimal bool) {
+	rxR, ryR := rvecs.Make(s.rx.Len()-1, s.ry.Len()-1)
+	defer rvecs.Release(rxR, ryR)
+
+	x, y, xidx, yidx := s.x, s.y, s.xidx, s.yidx
+	numIDs, costDiag := s.numIDs, s.costDiag
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		var sr solverInt
+		sr.init(x, y, xidx, yidx, rxR, ryR, numIDs, right.Size())
+		sr.costDiag = costDiag
+		sr.dispatchBitLCSChild(right, bwdLCS, optimal, false)
+		sr.release()
+	})
+
+	s.dispatchBitLCSChild(left, fwdLCS, optimal, false)
+	wg.Wait()
+
+	s.rx.OrRange(rxR, s.xidx[right.X0], s.xidx[right.X1-1]+1)
+	s.ry.OrRange(ryR, s.yidx[right.Y0], s.yidx[right.Y1-1]+1)
+}
+
+// dispatchBitLCSChild solves a Hirschberg subproblem b with known exact LCS
+// length lcs, staying in bit-parallel LCS or returning to Myers/Wu as cheaper.
+func (s *solverInt) dispatchBitLCSChild(b block.Block, lcs int, optimal, allowPar bool) {
+	if s.markKnownLCS(b, lcs) {
+		return
+	}
+	N, M := b.X1-b.X0, b.Y1-b.Y0
+	minNM, maxNM := min(N, M), max(N, M)
+	p := minNM - lcs
+	delta := maxNM - minNM
+	if minNM >= bitLCSMinSide && p >= bitLCSMinP && uint64(p)*uint64(delta+p/2) >= uint64(N)*uint64(M)/bitLCSChildFactor {
+		s.solveBitLCS(b, p, optimal, allowPar)
+		return
+	}
+	s.solve(b, optimal)
 }
 
 // solverFunc coordinates recursive Myers and Bidirectional Myers-Wu over
@@ -144,27 +260,12 @@ func (s *solverFunc[T]) solveTrimmed(b block.Block, optimal bool, eq func(a, b T
 	if markTrivial(s.rx, s.ry, b) {
 		return
 	}
-	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
-		markSingle(s.rx, s.ry, b, func(i, j int) bool { return eq(s.x[i], s.y[j]) })
-		return
-	}
-	s.myers.prepare(s.x, s.y, b)
-	s.compareTrimmed(b, optimal, eq)
-}
-
-func (s *solverFunc[T]) compare(b block.Block, optimal bool, eq func(a, b T) bool) {
-	s.compareTrimmed(trimBoundsEq(s.x, s.y, b, eq), optimal, eq)
-}
-
-func (s *solverFunc[T]) compareTrimmed(b block.Block, optimal bool, eq func(a, b T) bool) {
-	if markTrivial(s.rx, s.ry, b) {
-		return
-	}
 	N, M := b.X1-b.X0, b.Y1-b.Y0
 	if N == 1 || M == 1 {
 		markSingle(s.rx, s.ry, b, func(i, j int) bool { return eq(s.x[i], s.y[j]) })
 		return
 	}
+	s.myers.prepare(s.x, s.y, b)
 
 	if d := N - M; d >= 16 && (optimal || 8*d >= M) {
 		r := s.myers.splitWu(b, optimal, eq)
@@ -172,8 +273,8 @@ func (s *solverFunc[T]) compareTrimmed(b block.Block, optimal bool, eq func(a, b
 			markSubseq(s.rx, s.x, s.y, b, eq)
 			return
 		}
-		s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0, eq)
-		s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1, eq)
+		s.solve(b.Before(r.mid.X0, r.mid.Y0), r.opt0, eq)
+		s.solve(b.After(r.mid.X1, r.mid.Y1), r.opt1, eq)
 		return
 	}
 
@@ -186,14 +287,14 @@ func (s *solverFunc[T]) compareTrimmed(b block.Block, optimal bool, eq func(a, b
 			return
 		}
 		mid := r.mid.Swap()
-		s.compare(b.Before(mid.X0, mid.Y0), r.opt0, eq)
-		s.compare(b.After(mid.X1, mid.Y1), r.opt1, eq)
+		s.solve(b.Before(mid.X0, mid.Y0), r.opt0, eq)
+		s.solve(b.After(mid.X1, mid.Y1), r.opt1, eq)
 		return
 	}
 
 	r := s.myers.splitMyers(b, optimal, eq)
-	s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0, eq)
-	s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1, eq)
+	s.solve(b.Before(r.mid.X0, r.mid.Y0), r.opt0, eq)
+	s.solve(b.After(r.mid.X1, r.mid.Y1), r.opt1, eq)
 }
 
 // markTrivial marks the edits of a trimmed block b in rx and ry if one side is

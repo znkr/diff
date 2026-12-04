@@ -31,6 +31,8 @@ const (
 	// splitSubseq means P == 0: the shorter side is a subsequence of the
 	// longer side, so the remaining edits can be marked in one pass.
 	splitSubseq
+	// splitTryBitLCS means the search hit its Bit-LCS crossover budget.
+	splitTryBitLCS
 )
 
 // splitResult holds the outcome of [myersInt.splitMyers], [myersInt.splitWu],
@@ -99,48 +101,6 @@ func stepFrontierHi(v []int, v0, cur, limit, sentinel int) int {
 		return cur
 	}
 	return cur - 1
-}
-
-// myersGoodDiagonal scans the active forward and backward Myers frontiers for
-// an interior diagonal of length >= goodDiagMinLen maximizing progress toward
-// the center once d >= goodDiagCostLimit. It also reports anyProgress, whether
-// any interior frontier point exceeded the 4*d progress threshold.
-func myersGoodDiagonal(vf, vb []int, v0, fmin, fmax, bmin, bmax, fmid, bmid int, b block.Block, d int) (r splitResult, ok, anyProgress bool) {
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-	bestV := goodDiagMagic * d
-	for k := fmin; k <= fmax; k += 2 {
-		s := vf[k+v0]
-		t := s - k
-		if s < smin || smax <= s || t < tmin || tmax <= t {
-			continue
-		}
-		v := (s - smin) + (t - tmin) - max(fmid-k, k-fmid)
-		if v <= bestV {
-			continue
-		}
-		anyProgress = true
-		if diag := myersPrevDiagForward(vf, v0, k, s, t); diag >= goodDiagMinLen {
-			bestV, ok = v, true
-			r = splitResult{mid: block.Make(s-diag, t-diag, s, t), opt0: true}
-		}
-	}
-	for k := bmin; k <= bmax; k += 2 {
-		s := vb[k+v0]
-		t := s - k
-		if s < smin || smax <= s || t < tmin || tmax <= t {
-			continue
-		}
-		v := (smax - s) + (tmax - t) - max(bmid-k, k-bmid)
-		if v <= bestV {
-			continue
-		}
-		anyProgress = true
-		if diag := myersPrevDiagBackward(vb, v0, k, s, t); diag >= goodDiagMinLen {
-			bestV, ok = v, true
-			r = splitResult{mid: block.Make(s, t, s+diag, t+diag), opt1: true}
-		}
-	}
-	return
 }
 
 // myersTooExpensive picks the furthest-reaching interior forward or backward
@@ -314,65 +274,4 @@ func allocFrontierBuf(buf []int, vlen, needCap int) (vf, vb []int) {
 	}
 	buf = buf[:2*vlen]
 	return buf[:vlen], buf[vlen:]
-}
-
-// wuGoodDiagonal scans the active forward and backward Wu frontiers (outside
-// and inside [bandLo, bandHi]) for an interior diagonal of length >= goodDiagMinLen
-// maximizing progress once cumulative cell work exceeds goodDiagCostLimit^2.
-func wuGoodDiagonal[T any](x, y []T, vf, vb []int, v0, flmin, frmax, blmin, brmax, bandLo, bandHi int, b block.Block, minV int, eq func(x, y T) bool) (r splitResult, ok bool) {
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-	bestV := minV
-
-	scanFwd := func(lo, hi, step int) {
-		for k := lo; k <= hi; k += step {
-			s := vf[v0+k]
-			t := s - k
-			if s-smin < goodDiagMinLen || s >= smax || t-tmin < goodDiagMinLen || t >= tmax {
-				continue
-			}
-			v := 2 * min(s-smin, t-tmin)
-			if v <= bestV || !eq(x[s-goodDiagMinLen], y[t-goodDiagMinLen]) {
-				continue
-			}
-			ps, pt := s, t
-			for ps > smin && pt > tmin && eq(x[ps-1], y[pt-1]) {
-				ps--
-				pt--
-			}
-			if s-ps >= goodDiagMinLen {
-				bestV = v
-				r, ok = splitResult{mid: block.Make(ps, pt, s, t), opt0: true}, true
-			}
-		}
-	}
-	scanFwd(flmin, bandLo-2, 2)
-	scanFwd(bandLo, bandHi, 1)
-	scanFwd(bandHi+2, frmax, 2)
-
-	scanBwd := func(lo, hi, step int) {
-		for k := lo; k <= hi; k += step {
-			s := vb[v0+k]
-			t := s - k
-			if s <= smin || smax-s < goodDiagMinLen || t <= tmin || tmax-t < goodDiagMinLen {
-				continue
-			}
-			v := 2 * min(smax-s, tmax-t)
-			if v <= bestV || !eq(x[s+goodDiagMinLen-1], y[t+goodDiagMinLen-1]) {
-				continue
-			}
-			ns, nt := s, t
-			for ns < smax && nt < tmax && eq(x[ns], y[nt]) {
-				ns++
-				nt++
-			}
-			if ns-s >= goodDiagMinLen {
-				bestV = v
-				r, ok = splitResult{mid: block.Make(s, t, ns, nt), opt1: true}, true
-			}
-		}
-	}
-	scanBwd(blmin, bandLo-2, 2)
-	scanBwd(bandLo, bandHi, 1)
-	scanBwd(bandHi+2, brmax, 2)
-	return
 }
