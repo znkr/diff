@@ -47,9 +47,8 @@ func Make(n, m int) (rx, ry Vec) {
 // Release returns result vectors created by [Make] to the pool. The caller must
 // not use rx or ry after Release.
 func Release(rx, ry Vec) {
-	// Make allocates rx and ry as one slice with ry directly after rx, and rx.w
-	// has the capacity of the whole slice.
-	pool.Uint64s.Put(rx.w[:cap(rx.w)])
+	// Make allocates rx and ry as one slice with ry directly after rx.
+	pool.Uint64s.Put(rx.w)
 }
 
 func words(n int) int { return (n + 63) / 64 }
@@ -102,12 +101,13 @@ func (v Vec) SetSorted(idx []int) {
 	}
 }
 
-// OrRange ORs the bits of other in [lo, hi) into v.
+// OrRange merges set bits from other in element range [lo, hi) into v.
 func (v Vec) OrRange(other Vec, lo, hi int) {
 	if lo >= hi {
 		return
 	}
-	wLo, wHi := uint(lo)/64, uint(hi-1)/64
+	wLo := uint(lo) / 64
+	wHi := uint(hi-1) / 64
 	for w := wLo; w <= wHi; w++ {
 		v.w[w] |= other.w[w]
 	}
@@ -138,8 +138,8 @@ func (v Vec) NextClear(i int) int {
 	if i >= v.n {
 		return v.n
 	}
-	// Bit n-1 (the trailing sentinel) and all padding bits >= n are always 0,
-	// so the first clear bit found is guaranteed to be < v.n.
+	// Element Len()-1 and all bits >= Len() are always clear, so the first zero
+	// bit found is guaranteed <= v.n without a min clamp.
 	k := uint(i) / 64
 	if w := ^v.w[k] >> (uint(i) % 64); w != 0 {
 		return i + bits.TrailingZeros64(w)
