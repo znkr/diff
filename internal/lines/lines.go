@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package lines splits inputs into lines and represents each line by its
-// boundaries: offsets into the input.
+// Package lines splits text into line-boundary byte offsets, using SIMD prefix,
+// suffix, and interior unchanged-block skipping to leave unchanged spans
+// unsplit until their individual line offsets are requested.
 package lines
 
 import (

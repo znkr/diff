@@ -12,18 +12,121 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package impl contains an implementation of diff algorithms.
+// Package impl implements the core diff pipeline shared by [znkr.io/diff] and
+// [znkr.io/diff/textdiff].
+//
+// # End-to-End Pipeline Overview
+//
+// Comparing two inputs x and y proceeds as a six-stage funnel designed so that
+// unchanged data is eliminated as early and cheaply as possible, and only
+// genuinely changed regions reach the dynamic-programming solvers:
+//
+//	Raw inputs (x, y)
+//	  │
+//	  ├─► Stage 1: Prefix/suffix trimming & coarse interior block skipping
+//	  │            (internal/lines.Split, blockmatch.Active, blockmatch.SelectChain)
+//	  │
+//	  ├─► Stage 2: Active-block scheduling & trivial / 1-element shortcuts
+//	  │            (parallelSplit / solveBlocks, markTrivial, markSingle)
+//	  │
+//	  ├─► Stage 3: Dense integer-ID preprocessing & 1-sided filtering
+//	  │            (preprocess*, idTable[uint32|uint64], counts / countAnchor)
+//	  │
+//	  ├─► Stage 4: Fine-grained Patience anchoring on large active blocks
+//	  │            (splitAtAnchors -> szymanskiLIS -> block.Expand -> block.Invert)
+//	  │
+//	  ├─► Stage 5: Three-solver cascade on each active block
+//	  │            (Myers O(ND) <-> Bidirectional Wu O((Delta+P)P) -> Bit-LCS O(NM/64))
+//	  │
+//	  └─► Stage 6: Bitvector post-processing & output formatting
+//	               (rvecs.Vec, indentheuristic.Apply, Hunks / Edits / Unified)
+//
+// Stage 1 (Coarse Filtering, Pre-Hash):
+// Common prefixes and suffixes are stripped first (for raw text, fused with
+// SIMD newline counting). In Default mode on large inputs (>= 32 KiB text or
+// >= 512 slice elements), [lines.Split] and [blockmatch.Active] probe x at
+// adaptive strides using a 4-tier window schedule around the expected shift and
+// end shift, expanding hits via [block.Expand] / SIMD prefix-suffix scans and
+// selecting a maximum-weight strictly non-crossing chain via
+// [blockmatch.SelectChain]. Kept interior blocks (>= 4 KiB bytes or >= 64 slice
+// elements) are skipped without line splitting or hashing; in textdiff they
+// remain unsplit spans in [lines.Lines] until context lines are needed.
+//
+// Stage 2 (Block Scheduling & O(N) Shortcuts):
+// The unmatched gaps between kept blocks become active [block.Block] ranges.
+// When multiple active blocks total >= 4,096 elements (or >= 512 for DiffFunc),
+// [solveBlocks] splits them across 2 cores and merges the right half via
+// [rvecs.Vec.OrRange]. Empty sides and 1x1 blocks ([markTrivial]) and 1xK or
+// Kx1 blocks ([markSingle]) resolve in O(1) or O(K) without building a hash
+// table.
+//
+// Stage 3 (Dense Integer-ID Preprocessing):
+// For comparable and hashable inputs (Diff, DiffLines, DiffHash), [preprocess]
+// maps elements appearing on BOTH sides to dense integer IDs 0..numIDs-1:
+//   - Shorter-side insertion ([shouldSwap]): inserts the shorter side into the
+//     table and probes the longer side, minimizing table size and ID cardinality.
+//   - Compact []int fast path ([preprocessIntsCompact]): uses a direct pooled
+//     []uint32 lookup slice instead of hashing when max-min is small.
+//   - Generic 32/64-bit hash table ([idTable]): uses 32-bit slots up to 2^22-2
+//     elements (~4.19M) and 64-bit slots above that, combining seeded wyhash
+//     with lockstep hint prediction and multi-line prefix skipping.
+//   - 1-sided elimination: elements absent from the other side are marked
+//     changed immediately in rx/ry and omitted from the reduced slices x0/y0,
+//     shrinking the problem before any solver runs while recording packed
+//     occurrence flags in counts (identifying 1:1 unique tokens as countAnchor).
+//
+// (DiffFunc has only an equality predicate eq(a, b), so it skips Stages 3–4 and
+// runs [solverFunc] directly over x and y.)
+//
+// Stage 4 (Fine-Grained Patience Anchoring, Post-Hash):
+// In Default mode, when a preprocessed active block still has totalDiag > 5,000
+// and contains 1:1 unique tokens (nanchors > 0), [splitAtAnchors] gathers
+// matching anchors in two passes over y0 and x0, finds their longest
+// non-crossing chain in O(A log A) via [szymanskiLIS], expands each anchor
+// maximally via [block.Expand], and inverts them in place via [block.Invert]
+// into smaller active blocks. Coarse Stage-1 block skipping handles
+// >= 4 KiB regions (including duplicated blocks with zero unique anchors),
+// while Stage-4 Patience anchoring subdivides dense < 4 KiB-spaced edits down
+// to single-line islands.
+//
+// Stage 5 (Adaptive Solver Cascade):
+// Each remaining active block is solved by [solverInt] (or [solverFunc] for
+// DiffFunc), which selects and dynamically switches among three exact linear-
+// space algorithms (plus GOOD_DIAGONAL and TOO_EXPENSIVE heuristics in Default
+// mode):
+//   - Symmetric Zero-Spill Myers ([myersInt.splitMyers]): used when lengths are
+//     nearly equal (Delta = |N - M| < 4 for [solverInt], or Delta < 16 /
+//     near-square Default [solverFunc]).
+//   - Potential-Guided Bidirectional Myers-Wu ([myersInt.splitWu]): used when
+//     lengths are skewed (Delta >= 4 for [solverInt], Delta >= 16 for
+//     [solverFunc]), eliminating Myers' O(Delta^2) waste to run in
+//     O((Delta + P) * P) time using the exact same vf/vb buffers.
+//   - 2-Core Upper-Banded Bit-Parallel LCS ([solverInt.solveBitLCS]): when
+//     online O(1) front-progress checks at d = 64 / d >= 128 (Myers) or q = 8,
+//     16 / q >= 32 (Wu) detect high edit density P, solverInt hands the
+//     subproblem to a 64-wide bit-parallel Hirschberg LCS solver in O(NM/64)
+//     time, routing low-P child subproblems back to Myers/Wu.
+//
+// Stage 6 (Result Bitvectors & Output Materialization):
+// Every stage records deletions and insertions as 1-bits in a pair of pooled
+// bitvectors (rx, ry rvecs.Vec). In textdiff, if IndentHeuristic is enabled,
+// [znkr.io/diff/internal/indentheuristic.Apply] slides ambiguous edit groups
+// across matching neighbor lines to align hunk splits with blank lines and
+// indentation boundaries without changing edit count. Finally, [rvecs.AppendHunks]
+// and [rvecs.Cursor] walk (rx, ry) via hardware bit-scans (TZCNT/POPCNT) to
+// emit Edit slices, Hunk slices, or Unified diff text (lazily materializing
+// only the needed context line offsets in [lines.Lines]).
 //
 // # Myers' Algorithm
 //
 // The implementation in this package uses the linear space variant described in
 // section 4.2. In addition, the TOO_EXPENSIVE heuristic by Paul Eggert is used
-// to limit the amount of time spend for large files with many differences.
+// to limit the amount of time spent for large files with many differences.
 //
-// Without the heuristic, the runtime of Myers' algorithm is O(ND) where N is
-// the sum of the length of both inputs and D is the number of differences. The
-// TOO_EXPENSIVE heuristic reduces the time complexity to O(N^1.5 log N) but it
-// produces suboptimal diffs.
+// Without heuristics, the runtime of Myers' algorithm is O(ND) where N is the
+// sum of the lengths of both inputs and D is the number of differences. The
+// TOO_EXPENSIVE heuristic reduces worst-case time complexity to O(N^1.5 log N)
+// at the cost of potentially non-minimal diffs.
 //
 // The algorithm is a graph search on the graph modelling all possible edits
 // that transform x to y. For simplicity, let's say that T is the []byte
@@ -94,11 +197,11 @@
 // the longest possible sequence of diagonal edges.
 //
 // The lemma provides us with a greedy algorithm to compute an optimal path.
-// Unfortunately, a naive implementation of this algorithm as quadratic memory
+// Unfortunately, a naive implementation of this algorithm has quadratic memory
 // requirements. Fortunately, the algorithm can be refined to use linear memory
 // requirements.
 //
-// Lemma 3: There is a a D-path from (0,0) to (N,M) if and only if there is a
+// Lemma 3: There is a D-path from (0,0) to (N,M) if and only if there is a
 // ⌈D/2⌉-path from (0,0) to some point (s,t) and a ⌊D/2⌋-path from some point
 // (s',t') to (N,M) such that:
 //
@@ -112,7 +215,7 @@
 // Myers, E.W. An O(ND) difference algorithm and its variations. Algorithmica 1,
 // 251-266 (1986). https://doi.org/10.1007/BF01840446
 //
-// The algorithm was independently discovered by Ekko Ukkonen:
+// The algorithm was independently discovered by Esko Ukkonen:
 //
 // Ukkonen, E. Algorithms for approximate string matching. Information and
 // Control, Volume 64, Issues 1-3, 100-118 (1985).
@@ -313,29 +416,28 @@
 // Hyyrö, H. Bit-parallel LCS-length computation revisited. Proc. 15th
 // Australasian Workshop on Combinatorial Algorithms (AWOCA 2004), 16-27.
 //
-// ## Heuristics
-//
-// ANCHORING: A heuristic used to anchor the diff around lines that are provably
-// 1:1 correspondences in both files. This heuristic is similar to the patience
-// diff algorithm, but the idea is used as a heuristic to reduce the problem
-// size. This heuristic speeds up diffs for large files and produces better
-// diffs than other heuristics we use to limit the time complexity of the
-// algorithm. However, this heuristic only works for comparable types.
+// ## Heuristics in Default Mode
 //
 // BLOCK_SKIPPING: In non-minimal modes, large inputs with scattered local edits
-// are pre-scanned for large unchanged interior blocks (byte-level in
-// internal/lines and slice-level in internal/blockmatch) and split into smaller
-// active regions before hashing or running Myers. See "Interior Unchanged-Block
+// are pre-scanned for large identical interior blocks (both byte-level in
+// internal/lines and slice-level in blocks.go) and split into smaller active
+// regions before hashing or running Myers. See "Interior Unchanged-Block
 // Skipping" below.
 //
-// GOOD_DIAGONAL: A heuristic used by many diff implementations to eagerly use a
-// good diagonal as a split point instead of trying to find an optimal one.
+// ANCHORING: Within active blocks exceeding totalDiag > 5,000, the diff is
+// anchored around elements that are provably 1:1 correspondences (countAnchor)
+// via Szymanski LIS ([splitAtAnchors]), subdividing the block into smaller
+// active blocks before running Myers/Wu/Bit-LCS.
 //
-// TOO_EXPENSIVE: A heuristic by Paul Eggert that reduces the time complexity
-// significantly for large files with many differences at the cost of suboptimal
-// diffs. If the search for an optimal d-path exceeds a cost limit (in terms of
-// d), the search is aborted and the furthest reaching d-path that optimizes x +
-// y is used to determine a split.
+// GOOD_DIAGONAL: Used by [myersFunc] (which has no anchoring or Bit-LCS). Once
+// cumulative frontier work reaches goodDiagCostLimit^2, long matching runs near
+// the frontier are eagerly accepted as split points instead of continuing to
+// search for a globally minimal split.
+//
+// TOO_EXPENSIVE: A heuristic by Paul Eggert that bounds worst-case runtime on
+// huge, completely rewritten regions. Once d exceeds costLimit (scaled as
+// sqrt(N+M)), the search aborts and splits at the furthest-reaching frontier
+// point maximizing s + t.
 //
 // # Interior Unchanged-Block Skipping
 //
@@ -363,14 +465,18 @@
 // # Anchoring Heuristic (Patience Anchors)
 //
 // Coarse byte/slice block skipping eliminates large unchanged regions (>= 4 KiB
-// or >= 64 elements), while fine-grained Patience anchoring (splitAtAnchors in
-// anchoring.go) subdivides large remaining active blocks (totalDiag > 5,000)
-// using 1:1 unique elements already identified during idTable preprocessing:
+// or >= 64 elements, including duplicated sections with zero unique anchors),
+// while fine-grained Patience anchoring (splitAtAnchors in anchoring.go)
+// subdivides large remaining active blocks (totalDiag > 5,000) down to single-
+// line islands using 1:1 unique elements already identified during idTable
+// preprocessing:
 //
-//  1. Find all anchors in x and y (elements occurring once in x and once in y).
-//  2. Find the longest common subsequence (LCS) of anchors via Szymanski's
-//     O(A log A) algorithm.
-//  3. Maximally extend matching elements before and after each anchor, and
-//     solve the remaining active blocks with solverInt (Myers,
-//     Bidirectional Myers-Wu, and Bit-Parallel LCS).
+//  1. Gather matching anchors (counts[e] == countAnchor) in two passes using an
+//     uncleared dense ID index verified via y[ay] == e.
+//  2. Find the longest non-crossing chain of anchors via Szymanski's O(A log A)
+//     binary-search LIS (szymanskiLIS), shared with bitLCSAnchorBound through
+//     expandAnchors.
+//  3. Maximally extend matching elements around each selected anchor via
+//     block.Expand, invert the matched chain in place via block.Invert, and
+//     solve the remaining active blocks with solverInt.
 package impl

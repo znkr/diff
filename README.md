@@ -208,9 +208,12 @@ fmt.Print(textdiff.Unified(x, y))
 
 ## Performance
 
-By default, the underlying diff algorithm used is Myers' algorithm augmented by a number of
-heuristics to speed up the algorithm in exchange for non-minimal diffs. The `diff.Minimal` option is
-provided to skip these heuristics to get a minimal diff independent of the costs.
+By default, comparisons run through a multi-stage pipeline: SIMD prefix/suffix trimming and coarse
+interior unchanged-block skipping, dense integer-ID preprocessing with 1-sided filtering, Patience
+anchoring on large active blocks, and an adaptive linear-space solver cascade (Myers, Bidirectional
+Myers-Wu, and Bit-Parallel Hirschberg LCS). The `diff.Minimal` option disables the non-minimal
+heuristics (interior block skipping, Patience anchoring, `GOOD_DIAGONAL`, and `TOO_EXPENSIVE`) when
+an exact shortest diff is required regardless of cost.
 
 On an M1 Mac, the default settings almost always result in runtimes &lt; 1 ms, but truly large diffs
 (e.g. caused by changing generators for generated files) can result in runtimes of about 100 ms.
@@ -225,12 +228,12 @@ repository](http://go.googlesource.com/go)  (y-axis is in log scale). It's produ
 
 Comparing the performance with other Go modules that implement the same features is always
 interesting, because it can surface missed optimization opportunities. This is especially
-interesting for larger inputs where superlinear growth can become a problem. Below are benchmarks of
-`znkr.io/diff` against other popular Go diff modules:
+interesting for larger inputs where superlinear growth can become a problem. Below are historical
+v1.0 benchmarks of `znkr.io/diff` against other popular Go diff modules:
 
 - **znkr**: Default configuration with performance optimizations enabled
 - **znkr-minimal**: With `diff.Minimal()` option for minimal diffs
-- **znkr-fast**: With `diff.Fast()` option for fastest possible diffing
+- **znkr-fast**: Historical `diff.Fast()` mode *(now deprecated as an alias for default)*
 - **go-internal**: Patience diff algorithm from [`github.com/rogpeppe/go-internal`](https://github.com/rogpeppe/go-internal)
 - **diffmatchpatch**: Implementation from [`github.com/sergi/go-diff`](https://github.com/sergi/go-diff)
 - **godebug**: Implementation from [`github.com/kylelemons/godebug`](https://github.com/kylelemons/godebug)
@@ -244,10 +247,8 @@ at least one large open source project.
 #### Runtime Performance (seconds per operation)
 
 On the benchmarks used for this comparison znkr.io/diff almost always outperforms the other
-implementations. However, there's one case where go-internal and udiff are significantly faster, but
-the resulting diffs are 10% larger (see numbers below). On that case, `diff.Fast` is faster than
-both and produces diffs of the same size. The numbers are from an M1 Pro, produced with the command
-in [internal/benchmarks](internal/benchmarks/README.md).
+implementations. The numbers below are from an M1 Pro, produced with the command in
+[internal/benchmarks](internal/benchmarks/README.md).
 
 | Test Case | znkr (baseline) | znkr-minimal | znkr-fast | go-internal | diffmatchpatch | godebug | mb0 | udiff |
 |-----------|-----------------|--------------|-----------|-------------|----------------|---------|-----|-------|
