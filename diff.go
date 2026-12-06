@@ -64,7 +64,7 @@ type Hunk[T any] struct {
 //
 // If x and y are identical, the output has length zero.
 //
-// The following options are supported: [Context], [Minimal], [Fast]
+// The following options are supported: [Context], [Minimal]
 //
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
@@ -110,7 +110,7 @@ func HunksFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Hunk[T] 
 //
 // If x and y are identical, the output has length zero.
 //
-// The following options are supported: [Context], [Minimal], [Fast]
+// The following options are supported: [Context], [Minimal]
 //
 // HunksHash uses the algorithm of [Hunks], but it hashes and compares elements
 // through h, which makes it about 25% slower than [Hunks]. Use [Hunks] for a
@@ -160,7 +160,7 @@ func hunks[T any](x, y []T, rx, ry rvecs.Vec, context int) []Hunk[T] {
 // Edits returns one edit for every element in the input slices. If x and y are
 // identical, the output will consist of a match edit for every input element.
 //
-// The following option is supported: [Minimal], [Fast]
+// The following option is supported: [Minimal]
 //
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
@@ -198,7 +198,7 @@ func EditsFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Edit[T] 
 // EditsHash returns edits for every element in the input. If both x and y are
 // identical, the output will consist of a match edit for every input element.
 //
-// The following options are supported: [Minimal], [Fast]
+// The following option is supported: [Minimal]
 //
 // EditsHash uses the algorithm of [Edits], but it hashes and compares elements
 // through h, which makes it about 25% slower than [Edits]. Use [Edits] for a

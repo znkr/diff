@@ -341,10 +341,9 @@
 //
 // Common prefix and suffix trimming removes matching regions at the start and
 // end of the inputs, but large files often have scattered local edits with
-// large unchanged blocks between them. In non-minimal modes (Default and Fast),
-// both internal/lines (via AppendSplit) and internal/blockmatch (via
-// AppendActive and AppendActiveFunc) share [blockmatch.Scan] to find unchanged
-// interior blocks.
+// large unchanged blocks between them. In Default mode, both internal/lines
+// (via AppendSplit) and internal/blockmatch (via AppendActive and
+// AppendActiveFunc) share [blockmatch.Scan] to find unchanged interior blocks.
 //
 // [blockmatch.Scan] probes x at adaptive strides, searches progressively wider
 // windows in y around the expected offset (plus the end-aligned offset when
@@ -361,21 +360,17 @@
 // divide-and-conquer); solverFunc runs myersFunc over custom equality
 // predicates.
 //
-// # Patience Diff (aka Anchored Diff)
+// # Anchoring Heuristic (Patience Anchors)
 //
-// The patience diff algorithm is a heuristic to find a reasonably small diff.
-// When the heuristics fails, the resulting diff can be maximal (D = N+M). The
-// upside is that this heuristic has much better long-tail performance; O(N log
-// N) vs O(ND) or O(N^1.5 log N).
+// Coarse byte/slice block skipping eliminates large unchanged regions (>= 4 KiB
+// or >= 64 elements), while fine-grained Patience anchoring (splitAtAnchors in
+// anchoring.go) subdivides large remaining active blocks (totalDiag > 5,000)
+// using 1:1 unique elements already identified during idTable preprocessing:
 //
-// The algorithm works like this:
-//
-//  1. Find all anchors in x and y. That is elements that appear only once in
-//     both x and y.
-//  2. Find the longest common subsequence (LCS) of anchors.
-//  3. Expand the matching elements before and after each anchor. The regions
-//     that are not matched this way are the diff.
-//
-// This diff algorithm is the basis for the ANCHORING heuristic. The difference
-// is that for the heuristic we apply Myers' algorithm on the unmatched regions.
+//  1. Find all anchors in x and y (elements occurring once in x and once in y).
+//  2. Find the longest common subsequence (LCS) of anchors via Szymanski's
+//     O(A log A) algorithm.
+//  3. Maximally extend matching elements before and after each anchor, and
+//     solve the remaining active blocks with solverInt (Myers,
+//     Bidirectional Myers-Wu, and Bit-Parallel LCS).
 package impl

@@ -30,9 +30,6 @@ const (
 
 	// Find a minimal diff irrespective of the cost.
 	ModeMinimal
-
-	// Find a diff as fast as possible.
-	ModeFast
 )
 
 // Config collects all configurable parameters for comparison functions in this

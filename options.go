@@ -52,22 +52,15 @@ func Minimal() Option {
 	}
 }
 
-// Fast uses a heuristic to find a reasonable diff instead of trying to find a
-// minimal diff.
+// Fast selects the default diff mode.
 //
-// This option trades diff minimality for runtime performance. The resulting
-// diff can be a lot larger than the diff created by default. The speedup from
-// using [Fast] only really manifests for relatively few, very large inputs
-// because the default already use the underlying heuristic to speed up large
-// inputs.
+// The option isn't supported by [HunksFunc] and [EditsFunc].
 //
-// The heuristic needs comparable or hashable elements: it isn't supported by
-// [HunksFunc] and [EditsFunc].
-//
-// Performance impact: This option changes the complexity to O(N log N).
+// Deprecated: Fast is an alias for the default mode, which is now at least as
+// fast while producing smaller diffs; omit this option.
 func Fast() Option {
 	return func(cfg *config.Config) config.Flag {
-		cfg.Mode = config.ModeFast
+		cfg.Mode = config.ModeDefault
 		return config.Fast
 	}
 }
