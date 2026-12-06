@@ -48,16 +48,71 @@ type Lines struct {
 	lazy bool
 }
 
-// Split splits x and y into lines, skipping common prefix and suffix lines and
-// returning the remaining active line blocks appended to dst. The results must
-// only be used while x and y are not modified. Call [Lines.Release] on both
-// results when they are no longer needed.
-func Split[T string | []byte](x, y T, dst []block.Block) (xl, yl Lines, active []block.Block) {
+// SkipMode controls which unchanged regions [AppendSplit] skips.
+type SkipMode uint8
+
+const (
+	// SkipEdges skips only common prefix and suffix lines.
+	SkipEdges SkipMode = iota
+	// SkipInterior skips common prefix, suffix, and large unchanged interior
+	// blocks.
+	SkipInterior
+)
+
+// AppendSplit splits x and y into lines, skipping unchanged regions according
+// to skip, appends the remaining active line blocks to dst, and returns the
+// split lines and updated slice. The results must only be used while x and y
+// are not modified. Call [Lines.Release] on both results when they are no
+// longer needed.
+func AppendSplit[T string | []byte](dst []block.Block, x, y T, skip SkipMode) (xl, yl Lines, active []block.Block) {
 	xs, ys := mem.Of(x), mem.Of(y)
 	prefix, suffix := trim(xs, ys)
-	xl, yl = splitBlock(xs, ys, prefix, suffix)
-	if b := block.Make(0, 0, xl.Len(), yl.Len()).Trim(prefix.lines, suffix.lines); !b.Empty() {
-		dst = append(dst, b)
+
+	nx := len(xs) - prefix.bytes - suffix.bytes
+	ny := len(ys) - prefix.bytes - suffix.bytes
+	var matched []byteBlock
+	if skip == SkipInterior && nx >= byteBlockMinInput && ny >= byteBlockMinInput {
+		var matchedBuf [32]byteBlock
+		if m, sb := findInteriorBlocks(matchedBuf[:0], string(xs), string(ys), block.Make(0, 0, len(xs), len(ys)).Trim(prefix.bytes, suffix.bytes)); sb >= byteMinSkip {
+			matched = m
+		}
+	}
+
+	if len(matched) == 0 && prefix.bytes+suffix.bytes <= lazySkipMinBytes {
+		xl, yl = splitEagerPair(xs, ys, nx+ny)
+		if b := block.Make(0, 0, xl.Len(), yl.Len()).Trim(prefix.lines, suffix.lines); !b.Empty() {
+			dst = append(dst, b)
+		}
+		return xl, yl, dst
+	}
+
+	var spanBuf [33]block.Block
+	var spans []block.Block
+	if len(matched)+1 <= len(spanBuf) {
+		spans = spanBuf[:len(matched)+1]
+	} else {
+		spans = make([]block.Block, len(matched)+1)
+	}
+	skipped := spanSize{
+		bytes: prefix.bytes + suffix.bytes,
+		lines: prefix.lines + suffix.lines,
+	}
+	for _, mb := range matched {
+		skipped.bytes += mb.X1 - mb.X0
+		skipped.lines += mb.lines
+	}
+	sp := lazySplitter{
+		prefix:  prefix,
+		suffix:  suffix,
+		matched: matched,
+		skipped: skipped,
+		active:  spans,
+	}
+	xl, yl = sp.splitPair(xs, ys)
+	for _, g := range spans {
+		if !g.Empty() {
+			dst = append(dst, g)
+		}
 	}
 	return xl, yl, dst
 }
@@ -109,7 +164,7 @@ func (l *Lines) Size(i, j int) int {
 // src[offs[k]:offs[k+1]] for 0 <= k < hi-lo.
 //
 // Concurrent calls to Offsets on ranges within active blocks returned by
-// [Split] do not mutate l and are safe without synchronization.
+// [AppendSplit] do not mutate l and are safe without synchronization.
 func (l *Lines) Offsets(lo, hi int) (src mem.UnsafeString, offs []int) {
 	if lo == hi {
 		if uint(lo) > uint(l.Len()) {
@@ -287,43 +342,82 @@ func trim(xs, ys mem.UnsafeString) (prefix, suffix spanSize) {
 	return prefix, suffix
 }
 
-// splitBlock splits xs and ys into [Lines], computing line boundaries only for
-// the active spans between prefix and suffix.
-func splitBlock(xs, ys mem.UnsafeString, prefix, suffix spanSize) (Lines, Lines) {
-	if (len(xs)-prefix.bytes-suffix.bytes)+(len(ys)-prefix.bytes-suffix.bytes) < 1<<20 || runtime.GOMAXPROCS(0) <= 1 {
-		return splitLines(xs, prefix, suffix), splitLines(ys, prefix, suffix)
+// splitEagerPair splits xs and ys eagerly, using a second goroutine when
+// activeBytes is large.
+func splitEagerPair(xs, ys mem.UnsafeString, activeBytes int) (Lines, Lines) {
+	if activeBytes < 1<<20 || runtime.GOMAXPROCS(0) <= 1 {
+		return splitEager(xs), splitEager(ys)
 	}
 	var yl Lines
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		yl = splitLines(ys, prefix, suffix)
+		yl = splitEager(ys)
 	})
-	xl := splitLines(xs, prefix, suffix)
+	xl := splitEager(xs)
 	wg.Wait()
 	return xl, yl
 }
 
-// splitLines splits s into [Lines], computing line boundaries only for
-// s[prefix.bytes : len(s)-suffix.bytes] when skipped bytes exceed
-// lazySkipMinBytes.
-func splitLines(s mem.UnsafeString, prefix, suffix spanSize) Lines {
+// splitEager splits all of s into [Lines].
+func splitEager(s mem.UnsafeString) Lines {
 	if len(s) == 0 {
 		return Lines{s: s}
 	}
+	est := min(len(s), max(len(s)/16, 4096))
+	b := pool.Ints.GetUncleared(est + 1 + splitSpanHeadroom)
+	b = b[:1]
+	b[0] = 0
+	b = appendSplitSpan(b, s, 0, true)
+	return Lines{s: s, b: b}
+}
 
-	skippedBytes := prefix.bytes + suffix.bytes
-	skippedLines := prefix.lines + suffix.lines
-	if skippedBytes <= lazySkipMinBytes {
-		est := min(len(s), max(len(s)/16, 4096))
-		b := pool.Ints.GetUncleared(est + 1 + splitSpanHeadroom)
-		b = b[:cap(b)]
-		b[0] = 0
-		b, k := splitSpan(b, 1, s, 0, len(s), true)
-		return Lines{s: s, b: b[:k]}
+// lazySplitter holds the shared skip regions and active-block buffer for
+// splitting a pair of inputs lazily (len(active) == len(matched)+1).
+type lazySplitter struct {
+	prefix, suffix spanSize
+	matched        []byteBlock
+	skipped        spanSize
+	active         []block.Block
+}
+
+// splitPair splits xs and ys lazily into [Lines] and fills sp.active.
+func (sp lazySplitter) splitPair(xs, ys mem.UnsafeString) (Lines, Lines) {
+	activeBytes := len(xs) + len(ys) - 2*sp.skipped.bytes
+	if activeBytes < 1<<20 || runtime.GOMAXPROCS(0) <= 1 {
+		return sp.split(xs, true), sp.split(ys, false)
 	}
-	endPos := len(s) - suffix.bytes
-	activeBytes := len(s) - skippedBytes
-	est := skippedLines
+	// Construct spY with fresh slices so callers' stack-allocated buffers do
+	// not escape on the serial path.
+	spY := lazySplitter{
+		prefix:  sp.prefix,
+		suffix:  sp.suffix,
+		skipped: sp.skipped,
+		active:  make([]block.Block, len(sp.active)),
+	}
+	if len(sp.matched) > 0 {
+		spY.matched = make([]byteBlock, len(sp.matched))
+		copy(spY.matched, sp.matched)
+	}
+	var yl Lines
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		yl = spY.split(ys, false)
+	})
+	xl := sp.split(xs, true)
+	wg.Wait()
+	for i, g := range spY.active {
+		sp.active[i].Y0, sp.active[i].Y1 = g.Y0, g.Y1
+	}
+	return xl, yl
+}
+
+// split splits s into [Lines], computing line boundaries only for the active
+// spans between sp.prefix, sp.matched, and sp.suffix, and filling the X or Y
+// coordinates of sp.active.
+func (sp lazySplitter) split(s mem.UnsafeString, isX bool) Lines {
+	endPos := len(s) - sp.suffix.bytes
+	activeBytes := len(s) - sp.skipped.bytes
+	est := sp.skipped.lines
 	if activeBytes > 0 {
 		// Estimate 1 line per 16 bytes for typical text, floored at 4096 (capped at
 		// activeBytes) so inputs up to 4 KiB fit in one pass even if every byte is '\n'.
@@ -333,17 +427,49 @@ func splitLines(s mem.UnsafeString, prefix, suffix spanSize) Lines {
 	b = b[:cap(b)]
 	b[0] = 0
 
-	line := prefix.lines
-	b[line] = prefix.bytes
-	if endPos > prefix.bytes {
-		var k int
-		b, k = splitSpan(b, line+1, s, prefix.bytes, endPos, suffix.bytes == 0)
-		line = k - 1
+	line := sp.prefix.lines
+	pos := sp.prefix.bytes
+	for i := 0; ; i++ {
+		lo, isEOF := endPos, sp.suffix.bytes == 0
+		if i < len(sp.matched) {
+			isEOF = false
+			if isX {
+				lo = sp.matched[i].X0
+			} else {
+				lo = sp.matched[i].Y0
+			}
+		}
+		b[line] = pos
+		spanLo := line
+		if lo > pos {
+			b = appendSplitSpan(b[:line+1], s[pos:lo], pos, isEOF)
+			line = len(b) - 1
+			b = b[:cap(b)]
+		}
+		if isX {
+			sp.active[i].X0, sp.active[i].X1 = spanLo, line
+		} else {
+			sp.active[i].Y0, sp.active[i].Y1 = spanLo, line
+		}
+		if i == len(sp.matched) {
+			break
+		}
+		hi := sp.matched[i].Y1
+		if isX {
+			hi = sp.matched[i].X1
+		}
+		nextLine := line + sp.matched[i].lines
+		if nextLine+1+splitSpanHeadroom > len(b) {
+			b = pool.Ints.Grow(b[:line+1], sp.matched[i].lines+1+splitSpanHeadroom)
+			b = b[:cap(b)]
+		}
+		line = nextLine
+		pos = hi
 	}
 
-	n := line + suffix.lines
+	n := line + sp.suffix.lines
 	if n+1 > len(b) {
-		b = pool.Ints.Grow(b[:line+1], suffix.lines)
+		b = pool.Ints.Grow(b[:line+1], sp.suffix.lines)
 		b = b[:cap(b)]
 	}
 	b[n] = len(s)
@@ -352,7 +478,13 @@ func splitLines(s mem.UnsafeString, prefix, suffix spanSize) Lines {
 	valid := bitset.Make(n + 1)
 	valid.Set(0)
 	valid.Set(n)
-	valid.SetRange(prefix.lines, line+1)
+	for _, g := range sp.active {
+		if isX {
+			valid.SetRange(g.X0, g.X1+1)
+		} else {
+			valid.SetRange(g.Y0, g.Y1+1)
+		}
+	}
 	return Lines{s: s, b: b, valid: valid, lazy: true}
 }
 
@@ -360,26 +492,28 @@ const (
 	// splitUnit is the byte stride of lineStarts (64 bytes = 1 uint64 mask).
 	splitUnit = 64
 
-	// splitTailMargin is the trailing slot splitSpan reserves so an
+	// splitTailMargin is the trailing slot appendSplitSpan reserves so an
 	// unterminated final line (isEOF) fits without growing.
 	splitTailMargin = 1
 
-	// splitSpanHeadroom is the extra capacity splitSpan needs beyond the
+	// splitSpanHeadroom is the extra capacity appendSplitSpan needs beyond the
 	// expected line count to finish without growing near the end of a span.
 	splitSpanHeadroom = splitUnit + splitTailMargin
 )
 
-// splitSpan appends line end offsets of s[lo:hi] into b starting at index k
-// (where b[k-1] == lo), growing b if needed. If isEOF is true and hi > lo and
-// s[hi-1] != '\n', it appends hi as the final unterminated line boundary.
-func splitSpan(b []int, k int, s mem.UnsafeString, lo, hi int, isEOF bool) ([]int, int) {
-	span := s[lo:hi]
+// appendSplitSpan appends line end offsets of span (starting at byte offset
+// base in the input) to dst, growing dst via [pool.Ints] if needed. If isEOF
+// is true and span is non-empty without a trailing '\n', it appends
+// base+len(span) as the final unterminated line boundary.
+func appendSplitSpan(dst []int, span mem.UnsafeString, base int, isEOF bool) []int {
 	spanLen := len(span)
 	if spanLen == 0 {
-		return b, k
+		return dst
 	}
 
 	const unitMask = ^(splitUnit - 1)
+	k := len(dst)
+	b := dst[:cap(dst)]
 
 	i := 0
 	for i+splitUnit <= spanLen {
@@ -391,7 +525,7 @@ func splitSpan(b []int, k int, s mem.UnsafeString, lo, hi int, isEOF bool) ([]in
 			avail = len(b) - splitTailMargin - k
 		}
 		n := min((spanLen-i)&unitMask, avail&unitMask)
-		k += lineStarts(string(span[i:i+n]), lo+i+1, b[k:k+n])
+		k += lineStarts(string(span[i:i+n]), base+i+1, b[k:k+n])
 		i += n
 	}
 	if rem := spanLen - i; rem > 0 {
@@ -401,18 +535,14 @@ func splitSpan(b []int, k int, s mem.UnsafeString, lo, hi int, isEOF bool) ([]in
 		}
 		for ; i < spanLen; i++ {
 			if span[i] == '\n' {
-				b[k] = lo + i + 1
+				b[k] = base + i + 1
 				k++
 			}
 		}
 	}
 	if isEOF && span[spanLen-1] != '\n' {
-		if len(b)-k < 1 {
-			b = pool.Ints.Grow(b[:k], 1)
-			b = b[:cap(b)]
-		}
-		b[k] = hi
+		b[k] = base + spanLen
 		k++
 	}
-	return b, k
+	return b[:k]
 }

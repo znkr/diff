@@ -16,7 +16,10 @@
 
 package lines
 
-import "simd"
+import (
+	"math/bits"
+	"simd"
+)
 
 // lineStarts scans s (whose length must be a multiple of splitUnit) for '\n'
 // bytes, writes basePos+i into dst, and returns the number of entries written.
@@ -39,23 +42,26 @@ func lineStarts(s string, basePos int, dst []int) int {
 //
 //go:noinline
 func equalMask64Scalar(w []byte, target simd.Uint8s) uint64 {
-	const pack = 0x0102040810204080
 	step := target.Len()
-	var words [8]uint64
 	var out uint64
 	for off := 0; off < 64; off += step {
-		m := simd.LoadUint8s(w[off : off+step]).Equal(target)
-		if !m.Any() {
-			continue
+		if m := simd.LoadUint8s(w[off : off+step]).Equal(target); m.Any() {
+			out |= maskBitsScalar(m) << uint(off)
 		}
-		u := m.ToInt8s().ToBits().ReshapeToUint64s()
-		nw := u.Len()
-		u.Store(words[:nw])
-		var part uint64
-		for j := range nw {
-			part |= ((words[j] & 0x0101010101010101) * pack >> 56) << (uint(j) * 8)
-		}
-		out |= part << uint(off)
+	}
+	return out
+}
+
+// maskBitsScalar converts a portable Mask8s into a uint64 bitmask.
+func maskBitsScalar(m simd.Mask8s) uint64 {
+	const pack = 0x0102040810204080
+	u := m.ToInt8s().ToBits().ReshapeToUint64s()
+	var words [8]uint64
+	nw := u.Len()
+	u.Store(words[:nw])
+	var out uint64
+	for j := range nw {
+		out |= ((words[j] & 0x0101010101010101) * pack >> 56) << (uint(j) * 8)
 	}
 	return out
 }
@@ -197,4 +203,88 @@ tail:
 // sumUint8s returns the sum of all byte lanes in acc.
 func sumUint8s(acc simd.Uint8s) int {
 	return int(acc.ExtendToUint16().Add(acc.HiToLo().ExtendToUint16()).ReduceSum())
+}
+
+func matchHit(s, needle string, k int, hit simd.Mask8s) int {
+	for mask := maskBits(hit); mask != 0; mask &= mask - 1 {
+		j := bits.TrailingZeros64(mask)
+		if s[k+j:k+j+len(needle)] == needle {
+			return k + j
+		}
+	}
+	return -1
+}
+
+// indexString returns the index of the first instance of needle in s, or -1 if
+// needle is not present in s. It uses a 3-byte spaced SIMD filter instead of
+// strings.Index's Rabin-Karp fallback on repetitive source text.
+func indexString(s, needle string) int {
+	n, m := len(s), len(needle)
+	if m == 0 {
+		return 0
+	}
+	if n < m {
+		return -1
+	}
+	limit := n - m + 1
+	var zero simd.Uint8s
+	step := zero.Len()
+	step2, step3, step4 := 2*step, 3*step, 4*step
+
+	o1, o2 := m>>1, m-1
+	v0 := simd.BroadcastUint8s(needle[0])
+	v1 := simd.BroadcastUint8s(needle[o1])
+	v2 := simd.BroadcastUint8s(needle[o2])
+
+	sb := unsafeBytes(s)
+	s0, s1, s2 := sb[:limit], sb[o1:o1+limit], sb[o2:o2+limit]
+	i := 0
+	for len(s0) >= step4 && len(s1) >= step4 && len(s2) >= step4 {
+		w0, w1, w2 := s0[:step4:step4], s1[:step4:step4], s2[:step4:step4]
+		h0 := simd.LoadUint8s(w0).Equal(v0).And(simd.LoadUint8s(w1).Equal(v1)).And(simd.LoadUint8s(w2).Equal(v2))
+		h1 := simd.LoadUint8s(w0[step:]).Equal(v0).And(simd.LoadUint8s(w1[step:]).Equal(v1)).And(simd.LoadUint8s(w2[step:]).Equal(v2))
+		h2 := simd.LoadUint8s(w0[step2:]).Equal(v0).And(simd.LoadUint8s(w1[step2:]).Equal(v1)).And(simd.LoadUint8s(w2[step2:]).Equal(v2))
+		h3 := simd.LoadUint8s(w0[step3:]).Equal(v0).And(simd.LoadUint8s(w1[step3:]).Equal(v1)).And(simd.LoadUint8s(w2[step3:]).Equal(v2))
+		if h0.Or(h1).Or(h2).Or(h3).Any() {
+			if h0.Any() {
+				if idx := matchHit(s, needle, i, h0); idx >= 0 {
+					return idx
+				}
+			}
+			if h1.Any() {
+				if idx := matchHit(s, needle, i+step, h1); idx >= 0 {
+					return idx
+				}
+			}
+			if h2.Any() {
+				if idx := matchHit(s, needle, i+step2, h2); idx >= 0 {
+					return idx
+				}
+			}
+			if h3.Any() {
+				if idx := matchHit(s, needle, i+step3, h3); idx >= 0 {
+					return idx
+				}
+			}
+		}
+		s0, s1, s2 = s0[step4:], s1[step4:], s2[step4:]
+		i += step4
+	}
+	for len(s0) >= step && len(s1) >= step && len(s2) >= step {
+		hit := simd.LoadUint8s(s0[:step]).Equal(v0).And(simd.LoadUint8s(s1[:step]).Equal(v1)).And(simd.LoadUint8s(s2[:step]).Equal(v2))
+		if hit.Any() {
+			if idx := matchHit(s, needle, i, hit); idx >= 0 {
+				return idx
+			}
+		}
+		s0, s1, s2 = s0[step:], s1[step:], s2[step:]
+		i += step
+	}
+	n0, n1, n2 := needle[0], needle[o1], needle[o2]
+	for j := range len(s0) {
+		if s0[j] == n0 && s1[j] == n1 && s2[j] == n2 && s[i+j:i+j+m] == needle {
+			return i + j
+		}
+	}
+	return -1
 }

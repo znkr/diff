@@ -210,10 +210,11 @@ func TestDiffLinesPrefixSuffix(t *testing.T) {
 		for len(xmid) > 0 && len(ymid) > 0 && xmid[len(xmid)-1] == ymid[len(ymid)-1] {
 			xmid, ymid = xmid[:len(xmid)-1], ymid[:len(ymid)-1]
 		}
-		x, y, _ := lines.Split(
+		x, y, _ := lines.AppendSplit(
+			nil,
 			text(slices.Concat(fill(npre, "x"), xmid, fill(nsuf, "x"))),
 			text(slices.Concat(fill(npre, "y"), ymid, fill(nsuf, "y"))),
-			nil,
+			lines.SkipEdges,
 		)
 		for _, cfg := range []config.Config{
 			{Mode: config.ModeMinimal},
@@ -248,8 +249,8 @@ func TestDiffLinesMatchesDiff(t *testing.T) {
 		alpha := 1 + rng.IntN(20)
 		xl, yl := gen(rng.IntN(200), alpha), gen(rng.IntN(200), alpha)
 		var blkBufS, blkBufB [4]block.Block
-		x, y, blkS := lines.Split(text(xl), text(yl), blkBufS[:0])
-		xb, yb, blkB := lines.Split([]byte(text(xl)), []byte(text(yl)), blkBufB[:0])
+		x, y, blkS := lines.AppendSplit(blkBufS[:0], text(xl), text(yl), lines.SkipEdges)
+		xb, yb, blkB := lines.AppendSplit(blkBufB[:0], []byte(text(xl)), []byte(text(yl)), lines.SkipEdges)
 		for _, cfg := range []config.Config{
 			{Mode: config.ModeMinimal},
 			{Mode: config.ModeDefault},

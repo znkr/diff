@@ -528,9 +528,13 @@ type lineDiff[T string | []byte] struct {
 // when it's no longer needed.
 func diffLines[T string | []byte](x, y T, cfg config.Config) lineDiff[T] {
 	d := lineDiff[T]{xin: x, yin: y}
-	var blkBuf [16]block.Block
+	var activeBuf [16]block.Block
 	var active []block.Block
-	d.x, d.y, active = lines.Split(x, y, blkBuf[:0])
+	skip := lines.SkipInterior
+	if cfg.Mode == config.ModeMinimal {
+		skip = lines.SkipEdges
+	}
+	d.x, d.y, active = lines.AppendSplit(activeBuf[:0], x, y, skip)
 	d.rx, d.ry = impl.DiffLines(&d.x, &d.y, active, cfg)
 	if cfg.IndentHeuristic {
 		indentheuristic.Apply(&d.x, &d.y, d.rx, d.ry)

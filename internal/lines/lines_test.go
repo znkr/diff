@@ -17,6 +17,7 @@ package lines
 import (
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ import (
 )
 
 func splitOne[T string | []byte](s T) Lines {
-	return splitLines(mem.Of(s), spanSize{}, spanSize{})
+	return splitEager(mem.Of(s))
 }
 
 func TestSplitLines(t *testing.T) {
@@ -156,7 +157,7 @@ func TestSplitNewlineOffsets(t *testing.T) {
 
 func splitNoSkip[T string | []byte](x, y T) (xl, yl Lines, prefix, suffix int) {
 	var buf [1]block.Block
-	xl, yl, active := Split(x, y, buf[:0])
+	xl, yl, active := AppendSplit(buf[:0], x, y, SkipEdges)
 	if len(active) == 0 {
 		return xl, yl, xl.Len(), 0
 	}
@@ -277,7 +278,7 @@ func TestSplitExamples(t *testing.T) {
 		{"a\na\n", "a\n", []block.Block{block.Make(1, 1, 2, 1)}},
 	}
 	for _, tt := range tests {
-		xl, yl, active := Split(tt.x, tt.y, nil)
+		xl, yl, active := AppendSplit(nil, tt.x, tt.y, SkipEdges)
 		if diff := cmp.Diff(tt.wantB, active); diff != "" {
 			t.Errorf("Split(%q, %q) blocks differ [-want, +got]:\n%s", tt.x, tt.y, diff)
 		}
@@ -318,12 +319,12 @@ func TestSplitSpanTightBuffer(t *testing.T) {
 				}
 				for _, k0 := range []int{1, 4} {
 					for _, extra := range initExtras {
-						b := make([]int, k0+extra)
+						b := make([]int, k0, k0+extra)
 						for i := range k0 {
 							b[i] = -(i + 1)
 						}
 						b[k0-1] = lo
-						b, k := splitSpan(b, k0, mem.UnsafeString(s), lo, hi, isEOF)
+						b = appendSplitSpan(b, mem.UnsafeString(s[lo:hi]), lo, isEOF)
 						for i := range k0 - 1 {
 							if b[i] != -(i + 1) {
 								t.Fatalf("len=%d isEOF=%v k0=%d extra=%d: b[%d] = %d, want %d",
@@ -334,9 +335,9 @@ func TestSplitSpanTightBuffer(t *testing.T) {
 							t.Fatalf("len=%d isEOF=%v k0=%d extra=%d: b[k0-1] = %d, want %d",
 								n, isEOF, k0, extra, b[k0-1], lo)
 						}
-						if !slices.Equal(b[k0:k], want) {
+						if !slices.Equal(b[k0:], want) {
 							t.Fatalf("len=%d isEOF=%v k0=%d extra=%d: got %v, want %v",
-								n, isEOF, k0, extra, b[k0:k], want)
+								n, isEOF, k0, extra, b[k0:], want)
 						}
 						pool.Ints.Put(b)
 					}
@@ -412,7 +413,7 @@ func BenchmarkSplit(b *testing.B) {
 				for i := range entries {
 					e := &entries[i]
 					for range e.Reps {
-						xl, yl, _ := Split(e.X, e.Y, buf[:0])
+						xl, yl, _ := AppendSplit(buf[:0], e.X, e.Y, SkipEdges)
 						xl.Release()
 						yl.Release()
 					}
@@ -420,5 +421,484 @@ func BenchmarkSplit(b *testing.B) {
 			}
 			b.ReportMetric(float64(totalDiffs), "diffs/op")
 		})
+	}
+}
+
+func TestIndexString(t *testing.T) {
+	rng := rand.New(rand.NewPCG(77, 88))
+	// Repetitive and random haystacks to stress the 3-byte spaced SIMD filter.
+	for _, hay := range []string{
+		strings.Repeat("func foo(x int) { return x + 1 }\n", 200) + "UNIQUE_TARGET_NEEDLE_HERE\n" + strings.Repeat("}\n", 100),
+		strings.Repeat("a", 500) + "b" + strings.Repeat("a", 500),
+	} {
+		for _, needle := range []string{
+			"",
+			"a",
+			"ab",
+			"UNIQUE_TARGET_NEEDLE_HERE\n",
+			"MISSING_NEEDLE_1234567890",
+			hay[len(hay)-1:],
+			hay[:min(64, len(hay))],
+			hay[len(hay)/2 : min(len(hay), len(hay)/2+73)],
+		} {
+			got := indexString(hay, needle)
+			want := strings.Index(hay, needle)
+			if got != want {
+				t.Fatalf("indexString(len=%d, needle=%q) = %d, want %d", len(hay), needle, got, want)
+			}
+		}
+	}
+	for range 200 {
+		n := 64 + rng.IntN(512)
+		buf := make([]byte, n)
+		for i := range buf {
+			buf[i] = byte('a' + rng.IntN(4))
+		}
+		hay := string(buf)
+		start := rng.IntN(n)
+		nlen := 1 + rng.IntN(min(80, n-start))
+		needle := hay[start : start+nlen]
+		if got, want := indexString(hay, needle), strings.Index(hay, needle); got != want {
+			t.Fatalf("random indexString = %d, want %d", got, want)
+		}
+	}
+
+	// Multiple 3-byte filter false positives in the same SIMD chunk (offsets 0,
+	// 1, 15, 31, 63) before the actual match at offset 120.
+	needle := "A" + strings.Repeat("x", 23) + "B" + strings.Repeat("x", 22) + "C"
+	buf := make([]byte, 256)
+	for i := range buf {
+		buf[i] = 'x'
+	}
+	for _, off := range []int{0, 1, 15, 31, 63} {
+		buf[off] = 'A'
+		buf[off+24] = 'B'
+		buf[off+47] = 'C'
+		buf[off+10] = 'z' // breaks full needle match while preserving filter bytes
+	}
+	copy(buf[120:], needle)
+	hay := string(buf)
+	if got, want := indexString(hay, needle), 120; got != want {
+		t.Fatalf("multi-false-hit indexString = %d, want %d", got, want)
+	}
+}
+
+func TestSplitBlocks(t *testing.T) {
+	rng := rand.New(rand.NewPCG(99, 101))
+	// Build two large files (>64 KiB) with 3 edits separated by large unchanged
+	// interior blocks so Split creates lazy interior gaps.
+	makeBlock := func(tag string, lines int) string {
+		var b strings.Builder
+		for i := range lines {
+			b.WriteString(tag)
+			b.WriteString("_line_")
+			b.WriteByte(byte('0' + (i/100)%10))
+			b.WriteByte(byte('0' + (i/10)%10))
+			b.WriteByte(byte('0' + i%10))
+			b.WriteString("_payload_padding_0123456789\n")
+		}
+		return b.String()
+	}
+	b0 := makeBlock("blk0", 500)
+	b1 := makeBlock("blk1", 700)
+	b2 := makeBlock("blk2", 600)
+	b3 := makeBlock("blk3", 500)
+
+	x := b0 + "old_edit_1\n" + b1 + "old_edit_2a\nold_edit_2b\n" + b2 + "old_edit_3\n" + b3
+	y := b0 + "new_edit_1a\nnew_edit_1b\n" + b1 + "new_edit_2\n" + b2 + "new_edit_3\n" + b3
+
+	var blkBuf [16]block.Block
+	xl, yl, active := AppendSplit(blkBuf[:0], x, y, SkipInterior)
+	defer xl.Release()
+	defer yl.Release()
+
+	if len(active) < 3 {
+		t.Fatalf("expected >= 3 split diff blocks around interior blocks, got %d: %+v", len(active), active)
+	}
+	wx, wy := splitOne(x), splitOne(y)
+	defer wx.Release()
+	defer wy.Release()
+
+	// Verify every block boundary is non-overlapping, in-bounds, and every line
+	// outside the active blocks is identical between x and y.
+	px, py := 0, 0
+	for _, b := range active {
+		if b.X0 < px || b.Y0 < py || b.X1 < b.X0 || b.Y1 < b.Y0 || b.X1 > xl.Len() || b.Y1 > yl.Len() {
+			t.Fatalf("invalid block %+v (prev %d,%d lens %d,%d)", b, px, py, xl.Len(), yl.Len())
+		}
+		if b.X0-px != b.Y0-py {
+			t.Fatalf("unmatched unchanged gap before %+v: dx=%d dy=%d", b, b.X0-px, b.Y0-py)
+		}
+		for k := range b.X0 - px {
+			if wx.Line(px+k) != wy.Line(py+k) {
+				t.Fatalf("skipped unchanged line (%d,%d) differs", px+k, py+k)
+			}
+		}
+		px, py = b.X1, b.Y1
+	}
+	if xl.Len()-px != yl.Len()-py {
+		t.Fatalf("unmatched trailing gap: dx=%d dy=%d", xl.Len()-px, yl.Len()-py)
+	}
+	for k := range xl.Len() - px {
+		if wx.Line(px+k) != wy.Line(py+k) {
+			t.Fatalf("skipped trailing line (%d,%d) differs", px+k, py+k)
+		}
+	}
+
+	// Stress random-order Line() and Size() lookups across lazy interior gaps.
+	checkLines(t, &xl, &wx, rng)
+	checkLines(t, &yl, &wy, rng)
+
+	// Also exercise >32 skipped interior blocks (heap fallback past [33]Block gapBuf).
+	var xb, yb strings.Builder
+	for i := range 45 {
+		blk := makeBlock("many", 150)
+		xb.WriteString("old_hdr_")
+		xb.WriteByte(byte('A' + i%26))
+		xb.WriteByte('\n')
+		xb.WriteString(blk)
+		yb.WriteString("new_hdr_")
+		yb.WriteByte(byte('A' + i%26))
+		yb.WriteByte('\n')
+		yb.WriteString(blk)
+	}
+	xm, ym := xb.String(), yb.String()
+	xlm, ylm, activeMany := AppendSplit(nil, xm, ym, SkipInterior)
+	defer xlm.Release()
+	defer ylm.Release()
+	if len(activeMany) <= 33 {
+		t.Fatalf("expected >33 active gaps to exercise gapBuf fallback, got %d", len(activeMany))
+	}
+	wxm, wym := splitOne(xm), splitOne(ym)
+	defer wxm.Release()
+	defer wym.Release()
+	checkLines(t, &xlm, &wxm, rng)
+	checkLines(t, &ylm, &wym, rng)
+}
+
+func TestExpandBlockLongSingleLine(t *testing.T) {
+	// A >64 KiB single line with no newlines must fail alignment and return
+	// rawY1 past the shared run so searchWindow skips the entire run in one
+	// step instead of re-expanding every byteNeedleLen bytes.
+	shared := strings.Repeat("abcdefghij0123456789", 4000) // 80 KB, no '\n'
+	xs := "prefix_old\n" + shared + "_tail_x\n"
+	ys := "prefix_new\n" + shared + "_tail_y\n"
+
+	p := byteProbe{xs: xs, ys: ys, b: block.Make(0, 0, len(xs), len(ys)), x: 100}
+	hit, rawY1, ok := p.expand(100)
+	if ok {
+		t.Fatalf("expand unexpectedly succeeded on newline-free run: %+v", hit)
+	}
+	wantRawY1 := len("prefix_new\n") + len(shared) + len("_tail_")
+	if rawY1 != wantRawY1 {
+		t.Fatalf("expand rawY1 = %d, want %d", rawY1, wantRawY1)
+	}
+
+	// Ensure Split with interior block skipping handles long newline-free lines
+	// cleanly and matches full line splitting.
+	xl, yl, _ := AppendSplit(nil, xs, ys, SkipInterior)
+	defer xl.Release()
+	defer yl.Release()
+	wx, wy := splitOne(xs), splitOne(ys)
+	defer wx.Release()
+	defer wy.Release()
+	if !slices.Equal(all(&xl), all(&wx)) {
+		t.Fatalf("Split x lines mismatch on long single line")
+	}
+	if !slices.Equal(all(&yl), all(&wy)) {
+		t.Fatalf("Split y lines mismatch on long single line")
+	}
+}
+
+func TestFindInteriorBlocksRejectsOffCorridorBoilerplate(t *testing.T) {
+	// Repeated ~5 KB boilerplate separated by ~25 KB of distinct lines, with a
+	// small localized edit in the first copy (so the true diagonal is ~0 while
+	// wideWin could otherwise lock onto the second copy ~25 KB away).
+	var bp strings.Builder
+	for i := range 90 {
+		bp.WriteString("boilerplate_repeated_section_line_payload_")
+		bp.WriteByte(byte('0' + (i/10)%10))
+		bp.WriteByte(byte('0' + i%10))
+		bp.WriteString("_0123456789\n")
+	}
+	boilerplate := bp.String()
+
+	var mid strings.Builder
+	for i := range 500 {
+		mid.WriteString("unique_middle_content_row_")
+		mid.WriteByte(byte('0' + (i/100)%10))
+		mid.WriteByte(byte('0' + (i/10)%10))
+		mid.WriteByte(byte('0' + i%10))
+		mid.WriteString("_abcdef0123456789\n")
+	}
+	middle := mid.String()
+
+	xs := "hdr_old\n" + boilerplate + middle + boilerplate + "tail_old\n"
+	ys := "hdr_new\n" + "tiny_edit_in_first_copy\n" + boilerplate[200:] + middle + boilerplate + "tail_new\n"
+
+	blks, _ := findInteriorBlocks(nil, xs, ys, block.Make(0, 0, len(xs), len(ys)))
+	for _, mb := range blks {
+		shift := mb.Y0 - mb.X0
+		if shift > 4096 || shift < -4096 {
+			t.Fatalf("accepted off-corridor boilerplate match %+v (shift=%d, len=%d)", mb, shift, mb.X1-mb.X0)
+		}
+	}
+}
+
+func TestSplitBlocksPeriodic(t *testing.T) {
+	// Periodic identical blocks must be aligned around the expected shift
+	// rather than matching out of phase at the left edge of the search window.
+	var xb, yb strings.Builder
+	xb.WriteString("changed_hdr_x()\n")
+	for i := range 100 {
+		yb.WriteString("inserted_hdr_line_")
+		yb.WriteString(strconv.Itoa(i))
+		yb.WriteString("()\n")
+	}
+	for i := range 550 {
+		line := "\tshared_func_line_" + strconv.Itoa(i) + "_padding_0123456789abcdef()\n"
+		xb.WriteString(line)
+		yb.WriteString(line)
+	}
+	// Equal-byte divergent gap keeps the byte shift unchanged across the gap.
+	for i := range 200 {
+		xb.WriteString("\tdx_" + strconv.Itoa(100+i) + "()\n")
+		yb.WriteString("\tdy_" + strconv.Itoa(100+i) + "()\n")
+	}
+	periodic := strings.Repeat("\tstmt_0()\n\tstmt_1()\n\tstmt_2()\n\tstmt_3()\n", 200)
+	xb.WriteString(periodic)
+	yb.WriteString(periodic)
+	xb.WriteString("tail_x\n")
+	yb.WriteString("tail_y\n")
+	for i := range 50 {
+		line := "suffix_" + strconv.Itoa(i) + "\n"
+		xb.WriteString(line)
+		yb.WriteString(line)
+	}
+
+	var buf [8]block.Block
+	xl, yl, active := AppendSplit(buf[:0], xb.String(), yb.String(), SkipInterior)
+	defer xl.Release()
+	defer yl.Release()
+
+	want := []block.Block{
+		block.Make(0, 0, 1, 100),
+		block.Make(551, 650, 751, 850),
+		block.Make(1551, 1650, 1552, 1651),
+	}
+	if diff := cmp.Diff(want, active); diff != "" {
+		t.Fatalf("periodic Split active blocks differ [-want, +got]:\n%s", diff)
+	}
+}
+
+func TestIndexStringRareByte(t *testing.T) {
+	tests := []struct {
+		name   string
+		s      string
+		needle string
+	}{
+		{"empty_needle", "abcdef", ""},
+		{"needle_longer", "abc", "abcdef"},
+		{"short_haystack", "hello world foo bar", "world"},
+		{"rare_at_start", strings.Repeat("abcdefgh ", 40) + "Z_tail_match_0123456789_abcdefgh", "Z_tail_match_0123456789_abcdefgh"},
+		{"rare_in_middle", strings.Repeat("abcdefgh ", 40) + "abcdefgh_Q_0123456789_abcdefghij", "abcdefgh_Q_0123456789_abcdefghij"},
+		{"rare_at_end", strings.Repeat("abcdefgh ", 40) + "abcdefgh_0123456789_abcdefghij_Z", "abcdefgh_0123456789_abcdefghij_Z"},
+		{"non_ascii_utf8", strings.Repeat("ascii line text\n", 40) + "prefix_λ_suffix_0123456789abcdef", "prefix_λ_suffix_0123456789abcdef"},
+		{"cyrillic_utf8_hit", strings.Repeat("msgstr \"привет мир проверка строки\"\n", 40) + "msgstr \"уникальная целевая строка для поиска\"", "msgstr \"уникальная целевая строка для поиска\""},
+		{"cyrillic_utf8_miss", strings.Repeat("msgstr \"привет мир проверка строки\"\n", 40), "msgstr \"уникальная целевая строка для поиска\""},
+		{"adversarial_repetitive_hit", strings.Repeat("z", 512) + "a", strings.Repeat("z", 47) + "a"},
+		{"adversarial_repetitive_miss", strings.Repeat("z", 512), strings.Repeat("z", 47) + "a"},
+		{"miss_in_long_text", strings.Repeat("the quick brown fox jumps over the lazy dog\n", 30), "not_present_in_haystack_at_all_0123456789abcdef"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := indexString(tc.s, tc.needle)
+			want := strings.Index(tc.s, tc.needle)
+			if got != want {
+				t.Fatalf("indexString = %d, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestFindInteriorBlocksMidShiftBand(t *testing.T) {
+	// A ~3KB insertion near the start followed by small (<4KB) unchanged chunks
+	// that cause initial probes to miss, then a large (>4KB) unchanged block at
+	// shift ~+3KB (inside (tinyWin, medWin]). findInteriorBlocks must still
+	// find the large block instead of skipping (tinyWin, medWin] in wide search.
+	var xb, yb strings.Builder
+	xb.WriteString("header_old\n")
+	yb.WriteString("header_new\n")
+	for i := range 60 {
+		yb.WriteString("inserted_prefix_line_")
+		yb.WriteString(strconv.Itoa(i))
+		yb.WriteString("_padding_0123456789abcdef0123456789\n")
+	}
+	// ~10KB of edits every ~2KB so initial probes miss (<byteMinBlock).
+	for g := range 5 {
+		xb.WriteString("gap_old_" + strconv.Itoa(g) + "\n")
+		yb.WriteString("gap_new_" + strconv.Itoa(g) + "\n")
+		for i := range 35 {
+			line := "small_chunk_" + strconv.Itoa(g) + "_" + strconv.Itoa(i) + "_padding_0123456789abcdef\n"
+			xb.WriteString(line)
+			yb.WriteString(line)
+		}
+	}
+	// Large ~16KB unchanged interior block at shift ~+3KB.
+	for i := range 300 {
+		line := "large_unchanged_block_line_" + strconv.Itoa(i) + "_padding_0123456789abcdef\n"
+		xb.WriteString(line)
+		yb.WriteString(line)
+	}
+	xb.WriteString("tail_old\n")
+	yb.WriteString("tail_new\n")
+
+	xs, ys := xb.String(), yb.String()
+	_, skipBytes := findInteriorBlocks(nil, xs, ys, block.Make(0, 0, len(xs), len(ys)))
+	if skipBytes < 12000 {
+		t.Fatalf("findInteriorBlocks skipped only %d bytes, want >= 12000", skipBytes)
+	}
+}
+
+func TestFindInteriorBlocksOverlapTrim(t *testing.T) {
+	// Two large unchanged blocks separated by a deletion in y that ends with
+	// the same boundary line as the end of block 1. Clamping expansion to the
+	// previous block's end must keep block 2 non-overlapping instead of
+	// overlapping block 1's y1.
+	var xb, yb strings.Builder
+	xb.WriteString("hdr_old\n")
+	yb.WriteString("hdr_new\n")
+	for i := range 250 {
+		line := "block1_line_" + strconv.Itoa(i) + "_padding_0123456789abcdef\n"
+		xb.WriteString(line)
+		yb.WriteString(line)
+	}
+	xb.WriteString("shared_boundary_line()\n")
+	yb.WriteString("shared_boundary_line()\n")
+	// Delete several lines in y, ending with another copy of the boundary line.
+	for i := range 10 {
+		xb.WriteString("deleted_gap_line_" + strconv.Itoa(i) + "\n")
+	}
+	xb.WriteString("shared_boundary_line()\n")
+	for i := range 250 {
+		line := "block2_line_" + strconv.Itoa(i) + "_padding_0123456789abcdef\n"
+		xb.WriteString(line)
+		yb.WriteString(line)
+	}
+	xb.WriteString("tail_old\n")
+	yb.WriteString("tail_new\n")
+
+	xs, ys := xb.String(), yb.String()
+	blks, skipBytes := findInteriorBlocks(nil, xs, ys, block.Make(0, 0, len(xs), len(ys)))
+	if len(blks) < 2 || skipBytes < 14000 {
+		t.Fatalf("findInteriorBlocks found %d blocks (%d bytes), want >=2 blocks and >=14000 bytes: %+v", len(blks), skipBytes, blks)
+	}
+	for i := 1; i < len(blks); i++ {
+		if blks[i].X0 < blks[i-1].X1 || blks[i].Y0 < blks[i-1].Y1 {
+			t.Fatalf("overlapping blocks %+v and %+v", blks[i-1], blks[i])
+		}
+	}
+}
+
+func TestFindInteriorBlocksMediumInput(t *testing.T) {
+	// A ~12KB trimmed diff (between 8KB and 16KB) with edits at both ends and a
+	// single ~11KB unchanged interior block must skip the interior.
+	var xb, yb strings.Builder
+	xb.WriteString("hdr_old\n")
+	yb.WriteString("hdr_new\n")
+	for i := range 220 {
+		line := "medium_unchanged_line_" + strconv.Itoa(i) + "_padding_0123456789abcdef\n"
+		xb.WriteString(line)
+		yb.WriteString(line)
+	}
+	xb.WriteString("tail_old\n")
+	yb.WriteString("tail_new\n")
+
+	xs, ys := xb.String(), yb.String()
+	if len(xs) < 8192 || len(xs) >= 16384 {
+		t.Fatalf("test input size %d not in [8192, 16384)", len(xs))
+	}
+	blks, skipBytes := findInteriorBlocks(nil, xs, ys, block.Make(0, 0, len(xs), len(ys)))
+	if len(blks) != 1 || skipBytes < 10000 {
+		t.Fatalf("findInteriorBlocks found %d blocks (%d bytes), want 1 block >= 10000 bytes: %+v", len(blks), skipBytes, blks)
+	}
+}
+
+func TestFindInteriorBlocksSmallLocalMatches(t *testing.T) {
+	// Two large unchanged blocks separated by several ~1KB sub-threshold
+	// unchanged chunks with small edits between them. Clamping eff.Y0 to lastY1
+	// and skipping medium/wide rings on unique >=512B local matches must still
+	// find both large blocks.
+	var xb, yb strings.Builder
+	xb.WriteString("hdr_old\n")
+	yb.WriteString("hdr_new\n")
+	for i := range 200 {
+		line := "first_large_block_" + strconv.Itoa(i) + "_padding_0123456789abcdef\n"
+		xb.WriteString(line)
+		yb.WriteString(line)
+	}
+	for g := range 6 {
+		xb.WriteString("edit_old_" + strconv.Itoa(g) + "\n")
+		yb.WriteString("edit_new_" + strconv.Itoa(g) + "\n")
+		for i := range 20 {
+			line := "sub_thresh_" + strconv.Itoa(g) + "_" + strconv.Itoa(i) + "_padding_0123456789abcdef\n"
+			xb.WriteString(line)
+			yb.WriteString(line)
+		}
+	}
+	for i := range 200 {
+		line := "second_large_block_" + strconv.Itoa(i) + "_padding_0123456789abcdef\n"
+		xb.WriteString(line)
+		yb.WriteString(line)
+	}
+	xb.WriteString("tail_old\n")
+	yb.WriteString("tail_new\n")
+
+	xs, ys := xb.String(), yb.String()
+	blks, skipBytes := findInteriorBlocks(nil, xs, ys, block.Make(0, 0, len(xs), len(ys)))
+	if len(blks) < 2 || skipBytes < 18000 {
+		t.Fatalf("findInteriorBlocks found %d blocks (%d bytes), want >=2 blocks >= 18000 bytes: %+v", len(blks), skipBytes, blks)
+	}
+}
+
+func TestSplitExactMinSkip(t *testing.T) {
+	// Exactly byteMinSkip (2048) skipped interior bytes with zero prefix/suffix
+	// must still populate active blocks rather than taking the eager path.
+	var mid strings.Builder
+	for i := range byteMinSkip / 64 {
+		// 64 bytes per line * (byteMinSkip/64) lines = byteMinSkip bytes.
+		mid.WriteString("unchanged_interior_block_line_")
+		mid.WriteByte(byte('0' + (i/10)%10))
+		mid.WriteByte(byte('0' + i%10))
+		mid.WriteString("_padding_0123456789abcdefghijkl\n")
+	}
+	if mid.Len() != byteMinSkip {
+		t.Fatalf("mid len = %d, want %d", mid.Len(), byteMinSkip)
+	}
+	var headX, headY, tailX, tailY strings.Builder
+	for i := range 50 {
+		headX.WriteString("head_old_" + strconv.Itoa(i) + "_padding_0123456789\n")
+		headY.WriteString("head_new_" + strconv.Itoa(i) + "_padding_0123456789\n")
+		tailX.WriteString("tail_old_" + strconv.Itoa(i) + "_padding_0123456789\n")
+		tailY.WriteString("tail_new_" + strconv.Itoa(i) + "_padding_0123456789\n")
+	}
+	xs := headX.String() + mid.String() + tailX.String()
+	ys := headY.String() + mid.String() + tailY.String()
+
+	xl, yl, active := AppendSplit(nil, xs, ys, SkipInterior)
+	defer xl.Release()
+	defer yl.Release()
+
+	if len(active) != 2 {
+		t.Fatalf("Split active = %+v, want 2 active blocks around %d-byte interior", active, byteMinSkip)
+	}
+	wx, wy := splitOne(xs), splitOne(ys)
+	defer wx.Release()
+	defer wy.Release()
+	if !slices.Equal(all(&xl), all(&wx)) {
+		t.Fatalf("Split x lines mismatch")
+	}
+	if !slices.Equal(all(&yl), all(&wy)) {
+		t.Fatalf("Split y lines mismatch")
 	}
 }
