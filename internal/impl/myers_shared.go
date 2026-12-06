@@ -21,12 +21,26 @@ import (
 	"znkr.io/diff/internal/pool"
 )
 
-// splitResult holds the matching diagonal sequence mid returned by
-// [myersInt.splitMyers] or [myersFunc.splitMyers], along with opt0/opt1
-// reporting whether the left/right subproblems run in optimal mode.
+// splitOutcome classifies the result of a Myers or Bidirectional Wu split.
+type splitOutcome uint8
+
+const (
+	// splitMidpoint means mid holds a matching diagonal sequence that splits
+	// the block into two strictly smaller subproblems.
+	splitMidpoint splitOutcome = iota
+	// splitSubseq means P == 0: the shorter side is a subsequence of the
+	// longer side, so the remaining edits can be marked in one pass.
+	splitSubseq
+)
+
+// splitResult holds the outcome of [myersInt.splitMyers], [myersInt.splitWu],
+// [myersFunc.splitMyers], or [myersFunc.splitWu]. When outcome is
+// [splitMidpoint], mid holds the matching diagonal sequence and opt0/opt1
+// report whether the left/right subproblems run in optimal mode.
 type splitResult struct {
 	mid        block.Block
 	opt0, opt1 bool
+	outcome    splitOutcome
 }
 
 // myersCostLimit sets the TOO_EXPENSIVE cost limit to the approximate square
@@ -204,6 +218,93 @@ func myersFindOverlapBackward(vb, vf []int, v0, ovLo, ovHi int) (block.Block, bo
 	return block.Block{}, false
 }
 
+// wuOverlapSplitForward returns a valid split block for a forward Wu overlap
+// [sStart, s] on diagonal k, stepping back one incoming edge (horizontal if
+// cameFromX, vertical otherwise) if the overlap is an empty diagonal at
+// (smax, tmax) so both subproblems shrink strictly.
+func wuOverlapSplitForward(sStart, s, k, smax, tmax int, cameFromX bool) block.Block {
+	if sStart == smax && sStart-k == tmax {
+		if cameFromX {
+			return block.Make(smax-1, tmax, smax-1, tmax)
+		}
+		return block.Make(smax, tmax-1, smax, tmax-1)
+	}
+	return block.Make(sStart, sStart-k, s, s-k)
+}
+
+// wuOverlapSplitBackward returns a valid split block for a backward Wu overlap
+// [s, sStart] on diagonal k, stepping forward one incoming edge (horizontal if
+// cameFromX, vertical otherwise) if the overlap is an empty diagonal at
+// (smin, tmin) so both subproblems shrink strictly.
+func wuOverlapSplitBackward(s, sStart, k, smin, tmin int, cameFromX bool) block.Block {
+	if sStart == smin && sStart-k == tmin {
+		if cameFromX {
+			return block.Make(smin+1, tmin, smin+1, tmin)
+		}
+		return block.Make(smin, tmin+1, smin, tmin+1)
+	}
+	return block.Make(s, s-k, sStart, sStart-k)
+}
+
+// wuOuterSplitBackward constructs the split block for a backward Wu overlap at
+// outside-band diagonal k (step-2 sweep, so neighbors k-1 and k+1 hold the
+// preceding frontier).
+func wuOuterSplitBackward(vb []int, v0, k, smin, tmin int) block.Block {
+	a := vb[v0+k+1] - 1
+	if vb[v0+k+1] <= smin || vb[v0+k+1] >= wuPosInf {
+		a = wuPosInf
+	}
+	b := vb[v0+k-1]
+	if b-k < tmin {
+		b = wuPosInf
+	}
+	return wuOverlapSplitBackward(vb[v0+k], min(a, b), k, smin, tmin, a <= b)
+}
+
+// wuTooExpensive scans the active even-pass Wu frontiers (outside and inside
+// [bandLo, bandHi]) to pick the furthest-reaching interior forward or backward
+// endpoint once cumulative cell work exceeds costLimit^2 / 2, falling back to
+// the geometric midpoint if every frontier is already on the grid boundary.
+func wuTooExpensive(vf, vb []int, v0, flmin, frmax, blmin, brmax, bandLo, bandHi int, b block.Block) splitResult {
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
+	fbest, fbs, fbt := math.MinInt, 0, 0
+	scanFwd := func(lo, hi, step int) {
+		for k := lo; k <= hi; k += step {
+			s := vf[v0+k]
+			t := s - k
+			if smin <= s && s < smax && tmin <= t && t < tmax && (s > smin || t > tmin) && s+t > fbest {
+				fbest, fbs, fbt = s+t, s, t
+			}
+		}
+	}
+	scanFwd(flmin, bandLo-2, 2)
+	scanFwd(bandLo, bandHi, 1)
+	scanFwd(bandHi+2, frmax, 2)
+
+	bbest, bbs, bbt := math.MaxInt, 0, 0
+	scanBwd := func(lo, hi, step int) {
+		for k := lo; k <= hi; k += step {
+			s := vb[v0+k]
+			t := s - k
+			if smin < s && s <= smax && tmin < t && t <= tmax && (s < smax || t < tmax) && s+t < bbest {
+				bbest, bbs, bbt = s+t, s, t
+			}
+		}
+	}
+	scanBwd(blmin, bandLo-2, 2)
+	scanBwd(bandLo, bandHi, 1)
+	scanBwd(bandHi+2, brmax, 2)
+
+	if fbest != math.MinInt && (bbest == math.MaxInt || (smax+tmax)-bbest < fbest-(smin+tmin)) {
+		return splitResult{mid: block.Make(fbs, fbt, fbs, fbt)}
+	}
+	if bbest != math.MaxInt {
+		return splitResult{mid: block.Make(bbs, bbt, bbs, bbt)}
+	}
+	smid, tmid := smin+(smax-smin)/2, tmin+(tmax-tmin)/2
+	return splitResult{mid: block.Make(smid, tmid, smid, tmid)}
+}
+
 // allocFrontierBuf returns vf and vb slices of length vlen backed by buf,
 // growing buf from pool.Ints if its capacity is below needCap.
 func allocFrontierBuf(buf []int, vlen, needCap int) (vf, vb []int) {
@@ -213,4 +314,65 @@ func allocFrontierBuf(buf []int, vlen, needCap int) (vf, vb []int) {
 	}
 	buf = buf[:2*vlen]
 	return buf[:vlen], buf[vlen:]
+}
+
+// wuGoodDiagonal scans the active forward and backward Wu frontiers (outside
+// and inside [bandLo, bandHi]) for an interior diagonal of length >= goodDiagMinLen
+// maximizing progress once cumulative cell work exceeds goodDiagCostLimit^2.
+func wuGoodDiagonal[T any](x, y []T, vf, vb []int, v0, flmin, frmax, blmin, brmax, bandLo, bandHi int, b block.Block, minV int, eq func(x, y T) bool) (r splitResult, ok bool) {
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
+	bestV := minV
+
+	scanFwd := func(lo, hi, step int) {
+		for k := lo; k <= hi; k += step {
+			s := vf[v0+k]
+			t := s - k
+			if s-smin < goodDiagMinLen || s >= smax || t-tmin < goodDiagMinLen || t >= tmax {
+				continue
+			}
+			v := 2 * min(s-smin, t-tmin)
+			if v <= bestV || !eq(x[s-goodDiagMinLen], y[t-goodDiagMinLen]) {
+				continue
+			}
+			ps, pt := s, t
+			for ps > smin && pt > tmin && eq(x[ps-1], y[pt-1]) {
+				ps--
+				pt--
+			}
+			if s-ps >= goodDiagMinLen {
+				bestV = v
+				r, ok = splitResult{mid: block.Make(ps, pt, s, t), opt0: true}, true
+			}
+		}
+	}
+	scanFwd(flmin, bandLo-2, 2)
+	scanFwd(bandLo, bandHi, 1)
+	scanFwd(bandHi+2, frmax, 2)
+
+	scanBwd := func(lo, hi, step int) {
+		for k := lo; k <= hi; k += step {
+			s := vb[v0+k]
+			t := s - k
+			if s <= smin || smax-s < goodDiagMinLen || t <= tmin || tmax-t < goodDiagMinLen {
+				continue
+			}
+			v := 2 * min(smax-s, tmax-t)
+			if v <= bestV || !eq(x[s+goodDiagMinLen-1], y[t+goodDiagMinLen-1]) {
+				continue
+			}
+			ns, nt := s, t
+			for ns < smax && nt < tmax && eq(x[ns], y[nt]) {
+				ns++
+				nt++
+			}
+			if ns-s >= goodDiagMinLen {
+				bestV = v
+				r, ok = splitResult{mid: block.Make(s, t, ns, nt), opt1: true}, true
+			}
+		}
+	}
+	scanBwd(blmin, bandLo-2, 2)
+	scanBwd(bandLo, bandHi, 1)
+	scanBwd(bandHi+2, brmax, 2)
+	return
 }

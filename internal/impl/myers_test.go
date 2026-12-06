@@ -35,6 +35,21 @@ func initTestSolverFunc[T any](x, y []T, eq func(a, b T) bool) (s solverFunc[T],
 	return
 }
 
+func initTestSolverInt(x, y []int) (s solverInt, b block.Block) {
+	b = trimBounds(x, y, block.Make(0, 0, len(x), len(y)))
+	xidx := make([]int, len(x))
+	for i := range xidx {
+		xidx[i] = i
+	}
+	yidx := make([]int, len(y))
+	for i := range yidx {
+		yidx[i] = i
+	}
+	rx, ry := rvecs.Make(len(x), len(y))
+	s.init(x, y, xidx, yidx, rx, ry, (b.X1-b.X0)+(b.Y1-b.Y0))
+	return
+}
+
 func TestMyersSplit(t *testing.T) {
 	tests := []struct {
 		inX, inY     string
@@ -96,14 +111,14 @@ func TestMyersSplit(t *testing.T) {
 		x, smin, smax := parseSplitInput(tt.inX)
 		y, tmin, tmax := parseSplitInput(tt.inY)
 
-		m, b := initTestSolverFunc([]byte(x), []byte(y), eq)
+		m, b0 := initTestSolverFunc([]byte(x), []byte(y), eq)
 		defer rvecs.Release(m.rx, m.ry)
 		defer m.release()
-		if smin < b.X0 || smax > b.X1 {
-			t.Fatalf("invalid test case: s outside of valid range: [%v, %v] not in [%v, %v]", smin, smax, b.X0, b.X1)
+		if smin < b0.X0 || smax > b0.X1 {
+			t.Fatalf("invalid test case: s outside of valid range: [%v, %v] not in [%v, %v]", smin, smax, b0.X0, b0.X1)
 		}
-		if tmin < b.Y0 || tmax > b.Y1 {
-			t.Fatalf("invalid test case: t outside of valid range: [%v, %v] not in [%v, %v]", tmin, tmax, b.Y0, b.Y1)
+		if tmin < b0.Y0 || tmax > b0.Y1 {
+			t.Fatalf("invalid test case: t outside of valid range: [%v, %v] not in [%v, %v]", tmin, tmax, b0.Y0, b0.Y1)
 		}
 		if smin == smax && tmin == tmax {
 			t.Fatalf("invalid test case: both ranges are empty.")
@@ -334,5 +349,194 @@ func TestMyersCompare_vArrayBounds(t *testing.T) {
 			rvecs.Release(my.rx, my.ry)
 			my.release()
 		}
+	}
+}
+
+// dpEditDistance computes the exact minimal edit distance (deletions + insertions)
+// between x and y via standard O(NM) dynamic programming for test verification.
+func dpEditDistance(x, y []int) int {
+	n, m := len(x), len(y)
+	prev := make([]int, m+1)
+	curr := make([]int, m+1)
+	for j := 0; j <= m; j++ {
+		prev[j] = j
+	}
+	for i := 1; i <= n; i++ {
+		curr[0] = i
+		xi := x[i-1]
+		for j := 1; j <= m; j++ {
+			if xi == y[j-1] {
+				curr[j] = prev[j-1]
+			} else {
+				curr[j] = 1 + min(prev[j], curr[j-1])
+			}
+		}
+		prev, curr = curr, prev
+	}
+	return prev[m]
+}
+
+func applyAndCount(t *testing.T, x, y []int, rx, ry interface {
+	Get(int) bool
+}) int {
+	t.Helper()
+	var got []int
+	edits := 0
+	s, u := 0, 0
+	for s < len(x) || u < len(y) {
+		if s < len(x) && rx.Get(s) {
+			edits++
+			s++
+		} else if u < len(y) && ry.Get(u) {
+			got = append(got, y[u])
+			edits++
+			u++
+		} else {
+			if s >= len(x) || u >= len(y) || x[s] != y[u] {
+				t.Fatalf("mismatch at s=%d u=%d", s, u)
+			}
+			got = append(got, x[s])
+			s++
+			u++
+		}
+	}
+	if !slices.Equal(got, y) {
+		t.Fatalf("reconstructed slice != y")
+	}
+	return edits
+}
+
+func TestWuMinimalExact(t *testing.T) {
+	eq := func(a, b int) bool { return a == b }
+
+	// Explicit edge cases: p=0 right-wall hit, M=1, N=1, P=0 subsequence, disjoint.
+	edgeCases := [][2][]int{
+		// p=0 right-wall hit: x ends with match to y[0], y has extra unmatched tail.
+		{append(slices.Repeat([]int{0}, 300), 1), {1, 2}},
+		{{1, 2}, append(slices.Repeat([]int{0}, 300), 1)},
+		// M == 1 with match in middle and without match.
+		{append(append(slices.Repeat([]int{0}, 150), 7), slices.Repeat([]int{0}, 150)...), {7}},
+		{slices.Repeat([]int{0}, 300), {7}},
+		{{7}, append(append(slices.Repeat([]int{0}, 150), 7), slices.Repeat([]int{0}, 150)...)},
+		{{7}, slices.Repeat([]int{0}, 300)},
+	}
+
+	rng := rand.New(rand.NewPCG(42, 99))
+	for i := range 120 {
+		longLen := 64 + rng.IntN(320)
+		shortLen := 1 + rng.IntN(longLen-16)
+		alpha := []int{2, 3, 5, 20}[i%4]
+		a := make([]int, longLen)
+		for k := range a {
+			a[k] = rng.IntN(alpha)
+		}
+		b := make([]int, shortLen)
+		for k := range b {
+			b[k] = rng.IntN(alpha)
+		}
+		if i%2 == 0 {
+			edgeCases = append(edgeCases, [2][]int{a, b})
+		} else {
+			edgeCases = append(edgeCases, [2][]int{b, a})
+		}
+	}
+
+	for idx, tc := range edgeCases {
+		x, y := tc[0], tc[1]
+		want := dpEditDistance(x, y)
+
+		mi, b := initTestSolverInt(x, y)
+		mi.solveTrimmed(b, true)
+		gotInt := applyAndCount(t, x, y, mi.rx, mi.ry)
+		rvecs.Release(mi.rx, mi.ry)
+		mi.release()
+		if gotInt != want {
+			t.Fatalf("case %d (len %d vs %d): solverInt minimal edits = %d, want %d", idx, len(x), len(y), gotInt, want)
+		}
+
+		mg, b := initTestSolverFunc(x, y, eq)
+		mg.compare(b, true, eq)
+		gotGen := applyAndCount(t, x, y, mg.rx, mg.ry)
+		rvecs.Release(mg.rx, mg.ry)
+		mg.release()
+		if gotGen != want {
+			t.Fatalf("case %d (len %d vs %d): solverFunc[int] minimal edits = %d, want %d", idx, len(x), len(y), gotGen, want)
+		}
+	}
+}
+
+func TestWuDefaultHeuristics(t *testing.T) {
+	eq := func(a, b int) bool { return a == b }
+
+	rng := rand.New(rand.NewPCG(777, 888))
+	makeSeq := func(n, base int) []int {
+		s := make([]int, n)
+		for i := range s {
+			s[i] = base + rng.IntN(500)
+		}
+		return s
+	}
+
+	// Case 1: high-similarity asymmetric sequences with a 40-element matching run
+	// reachable once wuCells >= goodDiagCostLimit^2 (triggers GOOD_DIAGONAL in Wu).
+	a1 := make([]int, 3600)
+	b1 := make([]int, 3000)
+	for i := range a1 {
+		a1[i] = 10000 + i
+	}
+	for i := range b1 {
+		b1[i] = 20000 + i
+	}
+	for i := range 2800 {
+		if i%4 != 0 {
+			b1[i] = a1[i+300]
+		}
+	}
+	for i := range 40 {
+		b1[250+i] = a1[550+i]
+	}
+
+	// Case 2: completely disjoint sequences with capped costLimit (TOO_EXPENSIVE).
+	a2 := makeSeq(3500, 0)
+	b2 := makeSeq(2900, 1000)
+
+	for _, tc := range [][2][]int{{a1, b1}, {b1, a1}} {
+		x, y := tc[0], tc[1]
+
+		mi, b := initTestSolverInt(x, y)
+		mi.solveTrimmed(b, false)
+		editsInt := applyAndCount(t, x, y, mi.rx, mi.ry)
+		rvecs.Release(mi.rx, mi.ry)
+		mi.release()
+		if editsInt > 3000 {
+			t.Fatalf("solverInt GOOD_DIAGONAL produced unexpectedly large diff: edits=%d", editsInt)
+		}
+
+		mg, b := initTestSolverFunc(x, y, eq)
+		mg.compare(b, false, eq)
+		editsGen := applyAndCount(t, x, y, mg.rx, mg.ry)
+		rvecs.Release(mg.rx, mg.ry)
+		mg.release()
+		if editsGen > 3000 {
+			t.Fatalf("solverFunc[int] GOOD_DIAGONAL produced unexpectedly large diff: edits=%d", editsGen)
+		}
+	}
+
+	for _, tc := range [][2][]int{{a2, b2}, {b2, a2}} {
+		x, y := tc[0], tc[1]
+
+		mi, b := initTestSolverInt(x, y)
+		mi.myers.costLimit = 320
+		mi.solveTrimmed(b, false)
+		applyAndCount(t, x, y, mi.rx, mi.ry)
+		rvecs.Release(mi.rx, mi.ry)
+		mi.release()
+
+		mg, b := initTestSolverFunc(x, y, eq)
+		mg.myers.costLimit = 320
+		mg.compare(b, false, eq)
+		applyAndCount(t, x, y, mg.rx, mg.ry)
+		rvecs.Release(mg.rx, mg.ry)
+		mg.release()
 	}
 }

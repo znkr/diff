@@ -118,13 +118,108 @@
 // Control, Volume 64, Issues 1-3, 100-118 (1985).
 // https://doi.org/10.1016/S0019-9958(85)80046-2
 //
+// # Bidirectional Myers-Wu Algorithm
+//
+// When the two inputs differ in length, Myers' symmetric search expands
+// diagonals in both directions even though every path from (0,0) to (N,M) must
+// make at least Delta = |N - M| edits in the longer side. Writing D = Delta +
+// 2P, where P = min(N, M) - LCS is the number of edits in the shorter side,
+// symmetric Myers evaluates O((Delta + 2P)^2) frontier cells and takes
+// O((N + M) * (Delta + 2P)) worst-case time, which is quadratic in Delta even
+// when P = 0. Wu, Manber, Myers, and Miller (1990) reduce this to
+// O((Delta + P + 1) * (P + 1)) frontier cells and O((N + M) * (P + 1))
+// worst-case time (linear when P = 0).
+//
+// To preserve linear O(N + M) working space, this package runs Wu's search
+// bidirectionally using a piecewise-linear diagonal potential. Assume N >= M
+// (the M > N case swaps x and y) and let Delta = N - M. In the edit graph from
+// (0,0) to (N,M), diagonal k = 0 runs from (0,0) to (M,M) and diagonal
+// k = Delta runs from (Delta,0) to (N,M). The band 0 <= k <= Delta is the
+// parallelogram between those two diagonals, partitioning the diagonals
+// k = s - t into three zones:
+//
+//	(0,0)           (Delta,0)     (N,0)
+//	┌───────────────────┬─────────────┐
+//	│╲                   ╲ k > Delta  │
+//	│  ╲                   ╲          │
+//	│    ╲       band        ╲        │
+//	│      ╲  0 <= k <= Delta  ╲      │
+//	│        ╲                   ╲    │
+//	│  k < 0   ╲                   ╲  │
+//	│            ╲                   ╲│
+//	└─────────────┴───────────────────┘
+//	(0,M)       (M,M)             (N,M)
+//
+// Every path from (0,0) to (N,M) enters the band at (0,0) and exits at (N,M),
+// crossing all Delta diagonals with horizontal steps (deletions from x). Inside
+// the band, horizontal steps advance toward k = Delta at cost 0 and vertical
+// steps move away at cost 2; outside the band (k < 0 and k > Delta), every edit
+// costs 1 as in Myers' algorithm.
+//
+// Define the doubled potential 2*Phi(k):
+//
+//	2*Phi(k) = k           for k < 0
+//	2*Phi(k) = 0           for 0 <= k <= Delta
+//	2*Phi(k) = k - Delta   for k > Delta
+//
+// For a forward path from (0,0) to diagonal k with i_f vertical steps
+// (insertions) and a backward path from diagonal k to (N,M) with i_b vertical
+// steps, define their doubled reduced costs:
+//
+//	c_f = 2*i_f + 2*Phi(k)
+//	c_b = 2*i_b - 2*Phi(k)
+//
+// Both c_f and c_b are non-negative integers: reaching diagonal k < 0 from
+// (0,0) takes at least -k vertical steps, and reaching diagonal k > Delta
+// backward from (N,M) takes at least k - Delta vertical steps.
+//
+// Inside the band [0, Delta], 2*Phi(k) = 0, so a horizontal step increases c_f
+// (or c_b) by 0 and a vertical step increases it by 2. Sweeping k from 0 to
+// Delta in increasing order propagates all forward horizontal steps across the
+// band at fixed even c_f; sweeping k from Delta down to 0 does the same for the
+// backward search.
+//
+// Outside [0, Delta], every horizontal or vertical step increases c_f (and c_b)
+// by 1 and flips the parity of k. Odd passes (c = 2q - 1) therefore touch only
+// odd-offset outer diagonals, while even passes (c = 2q) touch even-offset
+// outer diagonals and the entire band.
+//
+// When a forward path and a backward path meet on any diagonal k, the potential
+// cancels:
+//
+//	c_f + c_b = (2*i_f + 2*Phi(k)) + (2*i_b - 2*Phi(k)) = 2*(i_f + i_b) = 2*P
+//
+// The base pass (c_f = 0, c_b = 0) initializes the band. If the forward pass
+// reaches (N,M), then P = 0 (y is a subsequence of x) and the edits are marked
+// directly in O(N) time. Each subsequent iteration q >= 1 runs four passes in
+// lockstep:
+//
+//  1. Odd forward (c_f = 2q - 1): outer diagonals only; no overlap check
+//     because the backward frontier holds even-parity outer diagonals (2q - 2).
+//  2. Odd backward (c_b = 2q - 1): outer diagonals; checks overlap against
+//     c_f = 2q - 1, detecting P = 2q - 1.
+//  3. Even forward (c_f = 2q): outer diagonals and band; checks overlap against
+//     c_b = 2q - 2 inside the band, detecting P = 2q - 1 (any outer-diagonal
+//     path with P = 2q - 1 already overlapped in pass 2).
+//  4. Even backward (c_b = 2q): outer diagonals and band; checks overlap
+//     against c_f = 2q, detecting P = 2q.
+//
+// Because passes advance in non-decreasing order of c_f + c_b, the first
+// overlap found lies on a minimal-edit path (D = Delta + 2P).
+//
+// ## Reference:
+//
+// Wu, S., Manber, U., Myers, G., Miller, W. An O(NP) sequence comparison
+// algorithm. Information Processing Letters 35(6), 317-323 (1990).
+// https://doi.org/10.1016/0020-0190(90)90035-V
+//
 // ## Heuristics
 //
-// ANCHORING: A heuristic used anchor the diff around lines that are provably
-// one 1:1 correspondences in both files. This heuristic is similar to the
-// patience diff algorithm, but the idea is used as a heuristic to reduce the
-// problem size. This heuristic speeds up diffs for large files and produces
-// better diffs than other heuristics we use to limit the time complexity of the
+// ANCHORING: A heuristic used to anchor the diff around lines that are provably
+// 1:1 correspondences in both files. This heuristic is similar to the patience
+// diff algorithm, but the idea is used as a heuristic to reduce the problem
+// size. This heuristic speeds up diffs for large files and produces better
+// diffs than other heuristics we use to limit the time complexity of the
 // algorithm. However, this heuristic only works for comparable types.
 //
 // GOOD_DIAGONAL: A heuristic used by many diff implementations to eagerly use a

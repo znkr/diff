@@ -42,3 +42,6 @@ func (b Block) Before(x, y int) Block { return Block{X0: b.X0, Y0: b.Y0, X1: x, 
 
 // After returns the sub-block of b starting at (x, y).
 func (b Block) After(x, y int) Block { return Block{X0: x, Y0: y, X1: b.X1, Y1: b.Y1} }
+
+// Swap returns b with its X and Y ranges exchanged.
+func (b Block) Swap() Block { return Block{X0: b.Y0, Y0: b.X0, X1: b.Y1, Y1: b.X1} }

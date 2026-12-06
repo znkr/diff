@@ -36685,12 +36685,12 @@ func main() {
 +	in     int64
 +	want   int64
  }
++
++var tests_int64 = []test_int64{
  
 -//go:noinline
 -func xor_int8_1_ssa(a int8) int8 {
 -	return a ^ 1
-+var tests_int64 = []test_int64{
-+
 +	test_int64{fn: add_Neg9223372036854775808_int64, fnname: "add_Neg9223372036854775808_int64", in: -9223372036854775808, want: 0},
 +	test_int64{fn: add_int64_Neg9223372036854775808, fnname: "add_int64_Neg9223372036854775808", in: -9223372036854775808, want: 0},
 +	test_int64{fn: add_Neg9223372036854775808_int64, fnname: "add_Neg9223372036854775808_int64", in: -9223372036854775807, want: 1},
@@ -37958,10 +37958,7 @@ func main() {
 +	in     uint32
 +	want   uint32
  }
- 
--//go:noinline
--func xor_1_int8_ssa(a int8) int8 {
--	return 1 ^ a
++
 +var tests_uint32 = []test_uint32{
 +
 +	test_uint32{fn: add_0_uint32, fnname: "add_0_uint32", in: 0, want: 0},
@@ -38132,19 +38129,22 @@ func main() {
 +	test_uint32{fn: xor_uint32_4294967295, fnname: "xor_uint32_4294967295", in: 1, want: 4294967294},
 +	test_uint32{fn: xor_4294967295_uint32, fnname: "xor_4294967295_uint32", in: 4294967295, want: 0},
 +	test_uint32{fn: xor_uint32_4294967295, fnname: "xor_uint32_4294967295", in: 4294967295, want: 0}}
-+
+ 
+-//go:noinline
+-func xor_1_int8_ssa(a int8) int8 {
+-	return 1 ^ a
 +type test_int32 struct {
 +	fn     func(int32) int32
 +	fnname string
 +	in     int32
 +	want   int32
  }
++
++var tests_int32 = []test_int32{
  
 -//go:noinline
 -func xor_int8_126_ssa(a int8) int8 {
 -	return a ^ 126
-+var tests_int32 = []test_int32{
-+
 +	test_int32{fn: add_Neg2147483648_int32, fnname: "add_Neg2147483648_int32", in: -2147483648, want: 0},
 +	test_int32{fn: add_int32_Neg2147483648, fnname: "add_int32_Neg2147483648", in: -2147483648, want: 0},
 +	test_int32{fn: add_Neg2147483648_int32, fnname: "add_Neg2147483648_int32", in: -2147483647, want: 1},
@@ -38885,12 +38885,12 @@ func main() {
 +	in     int16
 +	want   int16
  }
++
++var tests_int16 = []test_int16{
  
 -//go:noinline
 -func xor_int8_127_ssa(a int8) int8 {
 -	return a ^ 127
-+var tests_int16 = []test_int16{
-+
 +	test_int16{fn: add_Neg32768_int16, fnname: "add_Neg32768_int16", in: -32768, want: 0},
 +	test_int16{fn: add_int16_Neg32768, fnname: "add_int16_Neg32768", in: -32768, want: 0},
 +	test_int16{fn: add_Neg32768_int16, fnname: "add_Neg32768_int16", in: -32767, want: 1},
@@ -39654,10 +39654,7 @@ func main() {
 +	in     uint8
 +	want   uint8
  }
- 
--//go:noinline
--func xor_127_int8_ssa(a int8) int8 {
--	return 127 ^ a
++
 +var tests_uint8 = []test_uint8{
 +
 +	test_uint8{fn: add_0_uint8, fnname: "add_0_uint8", in: 0, want: 0},
@@ -39828,7 +39825,10 @@ func main() {
 +	test_uint8{fn: xor_uint8_255, fnname: "xor_uint8_255", in: 1, want: 254},
 +	test_uint8{fn: xor_255_uint8, fnname: "xor_255_uint8", in: 255, want: 0},
 +	test_uint8{fn: xor_uint8_255, fnname: "xor_uint8_255", in: 255, want: 0}}
-+
+ 
+-//go:noinline
+-func xor_127_int8_ssa(a int8) int8 {
+-	return 127 ^ a
 +type test_int8 struct {
 +	fn     func(int8) int8
 +	fnname string
@@ -40602,43 +40602,83 @@ func main() {
 -	if got := add_0_uint64_ssa(0); got != 0 {
 -		fmt.Printf("add_uint64 0%s0 = %d, wanted 0\n", `+`, got)
 -		failed = true
--	}
++	for _, test := range tests_uint64 {
++		if got := test.fn(test.in); got != test.want {
++			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
++			failed = true
++		}
+ 	}
 -
 -	if got := add_uint64_0_ssa(0); got != 0 {
 -		fmt.Printf("add_uint64 0%s0 = %d, wanted 0\n", `+`, got)
 -		failed = true
--	}
++	for _, test := range tests_int64 {
++		if got := test.fn(test.in); got != test.want {
++			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
++			failed = true
++		}
+ 	}
 -
 -	if got := add_0_uint64_ssa(1); got != 1 {
 -		fmt.Printf("add_uint64 0%s1 = %d, wanted 1\n", `+`, got)
 -		failed = true
--	}
++	for _, test := range tests_uint32 {
++		if got := test.fn(test.in); got != test.want {
++			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
++			failed = true
++		}
+ 	}
 -
 -	if got := add_uint64_0_ssa(1); got != 1 {
 -		fmt.Printf("add_uint64 1%s0 = %d, wanted 1\n", `+`, got)
 -		failed = true
--	}
++	for _, test := range tests_int32 {
++		if got := test.fn(test.in); got != test.want {
++			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
++			failed = true
++		}
+ 	}
 -
 -	if got := add_0_uint64_ssa(4294967296); got != 4294967296 {
 -		fmt.Printf("add_uint64 0%s4294967296 = %d, wanted 4294967296\n", `+`, got)
 -		failed = true
--	}
++	for _, test := range tests_uint16 {
++		if got := test.fn(test.in); got != test.want {
++			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
++			failed = true
++		}
+ 	}
 -
 -	if got := add_uint64_0_ssa(4294967296); got != 4294967296 {
 -		fmt.Printf("add_uint64 4294967296%s0 = %d, wanted 4294967296\n", `+`, got)
 -		failed = true
--	}
++	for _, test := range tests_int16 {
++		if got := test.fn(test.in); got != test.want {
++			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
++			failed = true
++		}
+ 	}
 -
 -	if got := add_0_uint64_ssa(9223372036854775808); got != 9223372036854775808 {
 -		fmt.Printf("add_uint64 0%s9223372036854775808 = %d, wanted 9223372036854775808\n", `+`, got)
 -		failed = true
--	}
++	for _, test := range tests_uint8 {
++		if got := test.fn(test.in); got != test.want {
++			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
++			failed = true
++		}
+ 	}
 -
 -	if got := add_uint64_0_ssa(9223372036854775808); got != 9223372036854775808 {
 -		fmt.Printf("add_uint64 9223372036854775808%s0 = %d, wanted 9223372036854775808\n", `+`, got)
 -		failed = true
--	}
--
++	for _, test := range tests_int8 {
++		if got := test.fn(test.in); got != test.want {
++			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
++			failed = true
++		}
+ 	}
+ 
 -	if got := add_0_uint64_ssa(18446744073709551615); got != 18446744073709551615 {
 -		fmt.Printf("add_uint64 0%s18446744073709551615 = %d, wanted 18446744073709551615\n", `+`, got)
 -		failed = true
@@ -51877,12 +51917,7 @@ func main() {
 -	if got := and_int32_Neg2147483648_ssa(2147483647); got != 0 {
 -		fmt.Printf("and_int32 2147483647%s-2147483648 = %d, wanted 0\n", `&`, got)
 -		failed = true
-+	for _, test := range tests_uint64 {
-+		if got := test.fn(test.in); got != test.want {
-+			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
-+			failed = true
-+		}
- 	}
+-	}
 -
 -	if got := and_Neg2147483647_int32_ssa(-2147483648); got != -2147483648 {
 -		fmt.Printf("and_int32 -2147483647%s-2147483648 = %d, wanted -2147483648\n", `&`, got)
@@ -62107,73 +62142,38 @@ func main() {
 -	if got := xor_127_int8_ssa(0); got != 127 {
 -		fmt.Printf("xor_int8 127%s0 = %d, wanted 127\n", `^`, got)
 -		failed = true
-+	for _, test := range tests_int64 {
-+		if got := test.fn(test.in); got != test.want {
-+			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
-+			failed = true
-+		}
- 	}
+-	}
 -
 -	if got := xor_int8_127_ssa(0); got != 127 {
 -		fmt.Printf("xor_int8 0%s127 = %d, wanted 127\n", `^`, got)
 -		failed = true
-+	for _, test := range tests_uint32 {
-+		if got := test.fn(test.in); got != test.want {
-+			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
-+			failed = true
-+		}
- 	}
+-	}
 -
 -	if got := xor_127_int8_ssa(1); got != 126 {
 -		fmt.Printf("xor_int8 127%s1 = %d, wanted 126\n", `^`, got)
 -		failed = true
-+	for _, test := range tests_int32 {
-+		if got := test.fn(test.in); got != test.want {
-+			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
-+			failed = true
-+		}
- 	}
+-	}
 -
 -	if got := xor_int8_127_ssa(1); got != 126 {
 -		fmt.Printf("xor_int8 1%s127 = %d, wanted 126\n", `^`, got)
 -		failed = true
-+	for _, test := range tests_uint16 {
-+		if got := test.fn(test.in); got != test.want {
-+			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
-+			failed = true
-+		}
- 	}
+-	}
 -
 -	if got := xor_127_int8_ssa(126); got != 1 {
 -		fmt.Printf("xor_int8 127%s126 = %d, wanted 1\n", `^`, got)
 -		failed = true
-+	for _, test := range tests_int16 {
-+		if got := test.fn(test.in); got != test.want {
-+			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
-+			failed = true
-+		}
- 	}
+-	}
 -
 -	if got := xor_int8_127_ssa(126); got != 1 {
 -		fmt.Printf("xor_int8 126%s127 = %d, wanted 1\n", `^`, got)
 -		failed = true
-+	for _, test := range tests_uint8 {
-+		if got := test.fn(test.in); got != test.want {
-+			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
-+			failed = true
-+		}
- 	}
+-	}
 -
 -	if got := xor_127_int8_ssa(127); got != 0 {
 -		fmt.Printf("xor_int8 127%s127 = %d, wanted 0\n", `^`, got)
 -		failed = true
-+	for _, test := range tests_int8 {
-+		if got := test.fn(test.in); got != test.want {
-+			fmt.Printf("%s(%d) = %d, want %d\n", test.fnname, test.in, got, test.want)
-+			failed = true
-+		}
- 	}
- 
+-	}
+-
 -	if got := xor_int8_127_ssa(127); got != 0 {
 -		fmt.Printf("xor_int8 127%s127 = %d, wanted 0\n", `^`, got)
 -		failed = true

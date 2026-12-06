@@ -19,9 +19,15 @@ import (
 	"znkr.io/diff/internal/rvecs"
 )
 
-// solverInt coordinates diffing over preprocessed dense integer IDs, owning
-// the index maps, result vectors, trivial-block shortcuts, and linear-space
-// Myers frontier state without heap-allocating solver state.
+// solverInt coordinates the diff solver cascade over preprocessed dense
+// integer IDs:
+//
+//  1. Trivial shortcuts (0xM, Nx0, 1x1, and 1xN / Nx1 single-element scans)
+//  2. Linear-space Myers for near-square subproblems (|N - M| < 16)
+//  3. Potential-Guided Bidirectional Myers-Wu for asymmetric subproblems
+//
+// Separating solverInt from myersInt keeps the frontier engine pure (free of
+// result-vector indirection) and avoids heap-allocating solver state.
 type solverInt struct {
 	x, y       []int
 	xidx, yidx []int
@@ -55,6 +61,10 @@ func (s *solverInt) solveTrimmed(b block.Block, optimal bool) {
 	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, b) {
 		return
 	}
+	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
+		markSingleIndexed(s.rx, s.ry, s.x, s.y, s.xidx, s.yidx, b)
+		return
+	}
 	s.myers.prepare(s.x, s.y, b, s.maxDiag, s.costDiag)
 	s.compareTrimmed(b, optimal)
 }
@@ -69,14 +79,45 @@ func (s *solverInt) compareTrimmed(b block.Block, optimal bool) {
 	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, b) {
 		return
 	}
+	N, M := b.X1-b.X0, b.Y1-b.Y0
+	if N == 1 || M == 1 {
+		markSingleIndexed(s.rx, s.ry, s.x, s.y, s.xidx, s.yidx, b)
+		return
+	}
+
+	if N-M >= 16 {
+		r := s.myers.splitWu(b, optimal)
+		if r.outcome == splitSubseq {
+			markSubseqIndexed(s.rx, s.x, s.y, s.xidx, b)
+			return
+		}
+		s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0)
+		s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1)
+		return
+	}
+
+	if M-N >= 16 {
+		s.myers.swapXY()
+		r := s.myers.splitWu(b.Swap(), optimal)
+		s.myers.swapXY()
+		if r.outcome == splitSubseq {
+			markSubseqIndexed(s.ry, s.y, s.x, s.yidx, b.Swap())
+			return
+		}
+		mid := r.mid.Swap()
+		s.compare(b.Before(mid.X0, mid.Y0), r.opt0)
+		s.compare(b.After(mid.X1, mid.Y1), r.opt1)
+		return
+	}
+
 	r := s.myers.splitMyers(b, optimal)
 	s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0)
 	s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1)
 }
 
-// solverFunc coordinates recursive Myers over arbitrary slices compared with a
-// custom eq predicate ([DiffFunc]), keeping myersFunc[T] a pure frontier
-// workspace symmetric with solverInt + myersInt.
+// solverFunc coordinates recursive Myers and Bidirectional Myers-Wu over
+// arbitrary slices compared with a custom eq predicate ([DiffFunc]), keeping
+// myersFunc[T] a pure frontier workspace symmetric with solverInt + myersInt.
 type solverFunc[T any] struct {
 	x, y   []T
 	rx, ry rvecs.Vec
@@ -119,6 +160,37 @@ func (s *solverFunc[T]) compareTrimmed(b block.Block, optimal bool, eq func(a, b
 	if markTrivial(s.rx, s.ry, b) {
 		return
 	}
+	N, M := b.X1-b.X0, b.Y1-b.Y0
+	if N == 1 || M == 1 {
+		markSingle(s.rx, s.ry, b, func(i, j int) bool { return eq(s.x[i], s.y[j]) })
+		return
+	}
+
+	if d := N - M; d >= 16 && (optimal || 8*d >= M) {
+		r := s.myers.splitWu(b, optimal, eq)
+		if r.outcome == splitSubseq {
+			markSubseq(s.rx, s.x, s.y, b, eq)
+			return
+		}
+		s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0, eq)
+		s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1, eq)
+		return
+	}
+
+	if d := M - N; d >= 16 && (optimal || 8*d >= N) {
+		s.myers.swapXY()
+		r := s.myers.splitWu(b.Swap(), optimal, eq)
+		s.myers.swapXY()
+		if r.outcome == splitSubseq {
+			markSubseq(s.ry, s.y, s.x, b.Swap(), eq)
+			return
+		}
+		mid := r.mid.Swap()
+		s.compare(b.Before(mid.X0, mid.Y0), r.opt0, eq)
+		s.compare(b.After(mid.X1, mid.Y1), r.opt1, eq)
+		return
+	}
+
 	r := s.myers.splitMyers(b, optimal, eq)
 	s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0, eq)
 	s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1, eq)
@@ -188,4 +260,58 @@ func markSingle(rx, ry rvecs.Vec, b block.Block, eq func(s, t int) bool) {
 	}
 	rx.SetRange(b.X0, b.X1)
 	ry.Set(b.Y0)
+}
+
+// markSingleIndexed is like [markSingle] but compares dense integer IDs in x
+// and y and marks edits through xidx and yidx.
+func markSingleIndexed(rx, ry rvecs.Vec, x, y, xidx, yidx []int, b block.Block) {
+	if b.X1-b.X0 == 1 {
+		needle := x[b.X0]
+		for t := b.Y0 + 1; t < b.Y1-1; t++ {
+			if y[t] == needle {
+				ry.SetSorted(yidx[b.Y0:t])
+				ry.SetSorted(yidx[t+1 : b.Y1])
+				return
+			}
+		}
+		rx.Set(xidx[b.X0])
+		ry.SetSorted(yidx[b.Y0:b.Y1])
+		return
+	}
+	needle := y[b.Y0]
+	for s := b.X0 + 1; s < b.X1-1; s++ {
+		if x[s] == needle {
+			rx.SetSorted(xidx[b.X0:s])
+			rx.SetSorted(xidx[s+1 : b.X1])
+			return
+		}
+	}
+	rx.SetSorted(xidx[b.X0:b.X1])
+	ry.Set(yidx[b.Y0])
+}
+
+// markSubseq marks elements of a[blk.X0:blk.X1] that do not match the
+// subsequence b[blk.Y0:blk.Y1].
+func markSubseq[T any](ra rvecs.Vec, a, b []T, blk block.Block, eq func(x, y T) bool) {
+	t := blk.Y0
+	for s := blk.X0; s < blk.X1; s++ {
+		if t < blk.Y1 && eq(a[s], b[t]) {
+			t++
+		} else {
+			ra.Set(s)
+		}
+	}
+}
+
+// markSubseqIndexed is like [markSubseq] for dense integer IDs, marking edits
+// through aidx.
+func markSubseqIndexed(ra rvecs.Vec, a, b, aidx []int, blk block.Block) {
+	bi := blk.Y0
+	for ai := blk.X0; ai < blk.X1; ai++ {
+		if bi < blk.Y1 && a[ai] == b[bi] {
+			bi++
+		} else {
+			ra.Set(aidx[ai])
+		}
+	}
 }

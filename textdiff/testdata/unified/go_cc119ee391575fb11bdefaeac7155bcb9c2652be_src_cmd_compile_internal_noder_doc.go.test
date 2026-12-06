@@ -568,7 +568,7 @@ package noder
 +                [ Sync ]
 +                ObjectSpec
                  .
-+
+ 
 +    ObjectSpec = ObjectSpecConst     // TODO(markfreeman) Define.
 +               | ObjectSpecFunc      // TODO(markfreeman) Define.
 +               | ObjectSpecAlias     // TODO(markfreeman) Define.
@@ -577,7 +577,7 @@ package noder
 +                 .
 +
 +To use an object definition elsewhere, an ObjectUse is encoded.
- 
++
 +    ObjectUse  = [ Sync ]
 +                 [ Bool ]
 +                 Ref[ObjectDef]
@@ -588,17 +588,16 @@ package noder
  # References
  A reference table precedes every element. Each entry in the table
  contains a (section, index) pair denoting the location of the
-@@ -192,11 +244,16 @@
- 
+@@ -193,10 +245,15 @@
  Elements encode references to other elements as an index in the
  reference table — not the location of the referenced element directly.
-+
-+    RefTableIdx   = Uint64 .
  
 -    // TODO(markfreeman): Rename to RefUse.
 -    UseReloc = [ Sync ]
 -               RelElemIdx
 -               .
++    RefTableIdx   = Uint64 .
++
 +To do this, the Ref[T] primitive is used as below; note that this is
 +the same shape as provided by package pkgbits, just with new
 +interpretation applied.
