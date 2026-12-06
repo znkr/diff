@@ -94,7 +94,7 @@ func appendActive(dst []block.Block, b block.Block, minSkip int, cfg ScanConfig)
 	if skippedElems(matched) < minSkip {
 		return dst, false
 	}
-	inverted := invertBlocks(b, matched)
+	inverted := block.Invert(b, matched)
 	if len(dst) == 0 {
 		return inverted, true
 	}
@@ -124,20 +124,11 @@ func (m sliceMatcher[T]) pick(pos, x1 int) int {
 }
 
 func (m sliceMatcher[T]) expand(b block.Block, px, py int) (block.Block, bool) {
-	x0, y0 := px, py
-	for x0 > b.X0 && y0 > b.Y0 && m.x[x0-1] == m.y[y0-1] {
-		x0--
-		y0--
-	}
-	x1, y1 := px+needleLen, py+needleLen
-	for x1 < b.X1 && y1 < b.Y1 && m.x[x1] == m.y[y1] {
-		x1++
-		y1++
-	}
-	if x1-x0 < m.minBlock {
+	hit := block.Expand(m.x, m.y, b, px, py, needleLen)
+	if hit.X1-hit.X0 < m.minBlock {
 		return block.Block{}, false
 	}
-	return block.Make(x0, y0, x1, y1), true
+	return hit, true
 }
 
 func (m sliceMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (block.Block, ProbeStatus) {
@@ -322,20 +313,11 @@ func (m funcMatcher[T]) pick(pos, x1 int) int {
 }
 
 func (m funcMatcher[T]) expand(b block.Block, px, py int) (block.Block, bool) {
-	x0, y0 := px, py
-	for x0 > b.X0 && y0 > b.Y0 && m.eq(m.x[x0-1], m.y[y0-1]) {
-		x0--
-		y0--
-	}
-	x1, y1 := px+needleLen, py+needleLen
-	for x1 < b.X1 && y1 < b.Y1 && m.eq(m.x[x1], m.y[y1]) {
-		x1++
-		y1++
-	}
-	if x1-x0 < m.minBlock {
+	hit := block.ExpandFunc(m.x, m.y, b, px, py, needleLen, m.eq)
+	if hit.X1-hit.X0 < m.minBlock {
 		return block.Block{}, false
 	}
-	return block.Make(x0, y0, x1, y1), true
+	return hit, true
 }
 
 func (m funcMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (block.Block, ProbeStatus) {
@@ -431,26 +413,4 @@ func skippedElems(matched []block.Block) int {
 		skip += b.X1 - b.X0
 	}
 	return skip
-}
-
-// invertBlocks replaces matched (an ordered, non-crossing chain of blocks
-// within outer) in place with the non-empty active blocks surrounding
-// them. When cap(matched) >= len(matched)+1, no allocation occurs.
-func invertBlocks(outer block.Block, matched []block.Block) []block.Block {
-	s := append(matched, block.Block{})
-	w := len(matched)
-	cx, cy := outer.X1, outer.Y1
-	for i := len(matched) - 1; i >= 0; i-- {
-		b := s[i]
-		if b.X1 < cx || b.Y1 < cy {
-			s[w] = block.Make(b.X1, b.Y1, cx, cy)
-			w--
-		}
-		cx, cy = b.X0, b.Y0
-	}
-	if outer.X0 < cx || outer.Y0 < cy {
-		s[w] = block.Make(outer.X0, outer.Y0, cx, cy)
-		w--
-	}
-	return s[w+1:]
 }

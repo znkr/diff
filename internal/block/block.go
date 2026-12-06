@@ -45,3 +45,62 @@ func (b Block) After(x, y int) Block { return Block{X0: x, Y0: y, X1: b.X1, Y1: 
 
 // Swap returns b with its X and Y ranges exchanged.
 func (b Block) Swap() Block { return Block{X0: b.Y0, Y0: b.X0, X1: b.Y1, Y1: b.X1} }
+
+// Expand extends a known match of length matchLen at (px, py) backward and
+// forward across equal elements of x and y within b, returning the resulting
+// maximal matching Block.
+func Expand[T comparable](x, y []T, b Block, px, py, matchLen int) Block {
+	x0, y0 := px, py
+	for x0 > b.X0 && y0 > b.Y0 && x[x0-1] == y[y0-1] {
+		x0--
+		y0--
+	}
+	x1, y1 := px+matchLen, py+matchLen
+	for x1 < b.X1 && y1 < b.Y1 && x[x1] == y[y1] {
+		x1++
+		y1++
+	}
+	return Make(x0, y0, x1, y1)
+}
+
+// ExpandFunc is [Expand] using a custom equality predicate eq.
+func ExpandFunc[T any](x, y []T, b Block, px, py, matchLen int, eq func(a, b T) bool) Block {
+	x0, y0 := px, py
+	for x0 > b.X0 && y0 > b.Y0 && eq(x[x0-1], y[y0-1]) {
+		x0--
+		y0--
+	}
+	x1, y1 := px+matchLen, py+matchLen
+	for x1 < b.X1 && y1 < b.Y1 && eq(x[x1], y[y1]) {
+		x1++
+		y1++
+	}
+	return Make(x0, y0, x1, y1)
+}
+
+// Invert replaces matched (an ordered, non-crossing chain of blocks within
+// outer) in place with the non-empty unmatched gap blocks surrounding them.
+// When cap(matched) >= len(matched)+1, no allocation occurs and the returned
+// slice starts at index 0 of matched's backing array.
+func Invert(outer Block, matched []Block) []Block {
+	s := append(matched, Block{})
+	w := len(matched)
+	cx, cy := outer.X1, outer.Y1
+	for i := len(matched) - 1; i >= 0; i-- {
+		b := s[i]
+		if g := Make(b.X1, b.Y1, cx, cy); !g.Empty() {
+			s[w] = g
+			w--
+		}
+		cx, cy = b.X0, b.Y0
+	}
+	if g := outer.Before(cx, cy); !g.Empty() {
+		s[w] = g
+		w--
+	}
+	if w+1 > 0 {
+		n := copy(s, s[w+1:])
+		return s[:n]
+	}
+	return s
+}
