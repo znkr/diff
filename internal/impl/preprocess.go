@@ -17,6 +17,7 @@ package impl
 import (
 	"hash/maphash"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/lines"
 	"znkr.io/diff/internal/pool"
 	"znkr.io/diff/internal/rvecs"
@@ -41,7 +42,7 @@ import (
 // many lines unique to x or y.
 //
 // Find all anchors, that is all elements that appear exactly once in
-// interesting part of x and y (x[smin:smax], y[tmin:tmax]). We do that by
+// interesting part of x and y (x[b.X0:b.X1], y[b.Y0:b.Y1]). We do that by
 // counting the number of occurrences as 0, 1, many for both x and y. Using 0,
 // 1, 2 for counts of elements in x and 0, 4, 8 for counts of elements in y. For
 // elements in y, we only count elements that were already found in x. With
@@ -54,7 +55,8 @@ import (
 // Note: The code below is trading some density of the ID space (and with that
 // memory) for improved runtime. The bottleneck here are hash table lookups, the
 // code below is structured so that the number of lookups is minimal.
-func preprocess[T comparable](rx, ry rvecs.Vec, smin, smax, tmin, tmax int, x, y []T) preprocessed {
+func preprocess[T comparable](rx, ry rvecs.Vec, x, y []T, b block.Block) preprocessed {
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 	p := newPreprocessed(smax-smin, tmax-tmin)
 
 	seed := maphash.MakeSeed()
@@ -84,7 +86,8 @@ func preprocess[T comparable](rx, ry rvecs.Vec, smin, smax, tmin, tmax int, x, y
 }
 
 // preprocessLines is [preprocess] for the lines of x and y.
-func preprocessLines(rx, ry rvecs.Vec, smin, smax, tmin, tmax int, x, y *lines.Lines) preprocessed {
+func preprocessLines(rx, ry rvecs.Vec, x, y *lines.Lines, b block.Block) preprocessed {
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 	p := newPreprocessed(smax-smin, tmax-tmin)
 
 	seed := maphash.MakeSeed()
@@ -112,7 +115,8 @@ func preprocessLines(rx, ry rvecs.Vec, smin, smax, tmin, tmax int, x, y *lines.L
 }
 
 // preprocessHash is [preprocess] for elements that h compares and hashes.
-func preprocessHash[T any](rx, ry rvecs.Vec, smin, smax, tmin, tmax int, x, y []T, h maphash.Hasher[T]) preprocessed {
+func preprocessHash[T any](rx, ry rvecs.Vec, x, y []T, b block.Block, h maphash.Hasher[T]) preprocessed {
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 	p := newPreprocessed(smax-smin, tmax-tmin)
 
 	// The zero Hash has a random seed, and Reset keeps it.

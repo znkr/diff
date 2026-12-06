@@ -50,7 +50,7 @@ func ApplyHunks[T string | []byte](x T, hunks []Hunk[T], opts ...ApplyOption) (T
 
 	var zero T
 	xs := mem.Of(x)
-	xl := lines.Split(x)
+	xl := lines.SplitOne(x)
 	defer xl.Release()
 
 	pos := 0

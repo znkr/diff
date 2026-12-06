@@ -14,7 +14,10 @@
 
 package impl
 
-import "znkr.io/diff/internal/rvecs"
+import (
+	"znkr.io/diff/internal/block"
+	"znkr.io/diff/internal/rvecs"
+)
 
 // solverInt coordinates diffing over preprocessed dense integer IDs, owning
 // the index maps, result vectors, trivial-block shortcuts, and linear-space
@@ -40,39 +43,37 @@ func (s *solverInt) release() {
 	s.myers.release()
 }
 
-// solve trims any common prefix/suffix of [smin, smax) x [tmin, tmax) and
-// solves the remaining subproblem, lazily preparing Myers v-arrays only if a
-// non-trivial graph search is needed.
-func (s *solverInt) solve(smin, smax, tmin, tmax int, optimal bool) {
-	smin, smax, tmin, tmax = trimBounds(s.x, s.y, smin, smax, tmin, tmax)
-	s.solveTrimmed(smin, smax, tmin, tmax, optimal)
+// solve trims any common prefix/suffix of b and solves the remaining
+// subproblem, lazily preparing Myers v-arrays only if a non-trivial graph
+// search is needed.
+func (s *solverInt) solve(b block.Block, optimal bool) {
+	s.solveTrimmed(trimBounds(s.x, s.y, b), optimal)
 }
 
-// solveTrimmed solves an already prefix/suffix-trimmed subproblem [smin, smax)
-// x [tmin, tmax).
-func (s *solverInt) solveTrimmed(smin, smax, tmin, tmax int, optimal bool) {
-	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, smin, smax, tmin, tmax) {
+// solveTrimmed solves an already prefix/suffix-trimmed block b.
+func (s *solverInt) solveTrimmed(b block.Block, optimal bool) {
+	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, b) {
 		return
 	}
-	s.myers.prepare(s.x, s.y, smin, smax, tmin, tmax, s.maxDiag, s.costDiag)
-	s.compareTrimmed(smin, smax, tmin, tmax, optimal)
+	s.myers.prepare(s.x, s.y, b, s.maxDiag, s.costDiag)
+	s.compareTrimmed(b, optimal)
 }
 
-// compare recursively solves a sub-rectangle within an already-prepared
-// myersInt workspace.
-func (s *solverInt) compare(smin, smax, tmin, tmax int, optimal bool) {
-	smin, smax, tmin, tmax = trimBounds(s.x, s.y, smin, smax, tmin, tmax)
-	s.compareTrimmed(smin, smax, tmin, tmax, optimal)
+// compare recursively solves a sub-block within an already-prepared myersInt
+// workspace.
+func (s *solverInt) compare(b block.Block, optimal bool) {
+	s.compareTrimmed(trimBounds(s.x, s.y, b), optimal)
 }
 
-func (s *solverInt) compareTrimmed(smin, smax, tmin, tmax int, optimal bool) {
-	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, smin, smax, tmin, tmax) {
+func (s *solverInt) compareTrimmed(b block.Block, optimal bool) {
+	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, b) {
 		return
 	}
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 
 	s0, s1, t0, t1, opt0, opt1 := s.myers.split(smin, smax, tmin, tmax, optimal)
-	s.compare(smin, s0, tmin, t0, opt0)
-	s.compare(s1, smax, t1, tmax, opt1)
+	s.compare(b.Before(s0, t0), opt0)
+	s.compare(b.After(s1, t1), opt1)
 }
 
 // solverFunc coordinates recursive Myers over arbitrary slices compared with a
@@ -93,52 +94,53 @@ func (s *solverFunc[T]) release() {
 	s.myers.release()
 }
 
-// solve trims any common prefix/suffix of [smin, smax) x [tmin, tmax) and
-// solves the remaining subproblem.
-func (s *solverFunc[T]) solve(smin, smax, tmin, tmax int, optimal bool, eq func(a, b T) bool) {
-	smin, smax, tmin, tmax = trimBoundsEq(s.x, s.y, smin, smax, tmin, tmax, eq)
-	s.solveTrimmed(smin, smax, tmin, tmax, optimal, eq)
+// solve trims any common prefix/suffix of b and solves the remaining
+// subproblem.
+func (s *solverFunc[T]) solve(b block.Block, optimal bool, eq func(a, b T) bool) {
+	s.solveTrimmed(trimBoundsEq(s.x, s.y, b, eq), optimal, eq)
 }
 
-// solveTrimmed solves an already prefix/suffix-trimmed subproblem [smin, smax)
-// x [tmin, tmax).
-func (s *solverFunc[T]) solveTrimmed(smin, smax, tmin, tmax int, optimal bool, eq func(a, b T) bool) {
-	if markTrivial(s.rx, s.ry, smin, smax, tmin, tmax) {
+// solveTrimmed solves an already prefix/suffix-trimmed block b.
+func (s *solverFunc[T]) solveTrimmed(b block.Block, optimal bool, eq func(a, b T) bool) {
+	if markTrivial(s.rx, s.ry, b) {
 		return
 	}
-	s.myers.prepare(s.x, s.y, smin, smax, tmin, tmax)
-	s.compareTrimmed(smin, smax, tmin, tmax, optimal, eq)
-}
-
-func (s *solverFunc[T]) compare(smin, smax, tmin, tmax int, optimal bool, eq func(a, b T) bool) {
-	smin, smax, tmin, tmax = trimBoundsEq(s.x, s.y, smin, smax, tmin, tmax, eq)
-	s.compareTrimmed(smin, smax, tmin, tmax, optimal, eq)
-}
-
-func (s *solverFunc[T]) compareTrimmed(smin, smax, tmin, tmax int, optimal bool, eq func(a, b T) bool) {
-	if markTrivial(s.rx, s.ry, smin, smax, tmin, tmax) {
+	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
+		markSingle(s.rx, s.ry, b, func(i, j int) bool { return eq(s.x[i], s.y[j]) })
 		return
 	}
+	s.myers.prepare(s.x, s.y, b)
+	s.compareTrimmed(b, optimal, eq)
+}
+
+func (s *solverFunc[T]) compare(b block.Block, optimal bool, eq func(a, b T) bool) {
+	s.compareTrimmed(trimBoundsEq(s.x, s.y, b, eq), optimal, eq)
+}
+
+func (s *solverFunc[T]) compareTrimmed(b block.Block, optimal bool, eq func(a, b T) bool) {
+	if markTrivial(s.rx, s.ry, b) {
+		return
+	}
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 	s0, s1, t0, t1, opt0, opt1 := s.myers.split(smin, smax, tmin, tmax, optimal, eq)
-	s.compare(smin, s0, tmin, t0, opt0, eq)
-	s.compare(s1, smax, t1, tmax, opt1, eq)
+	s.compare(b.Before(s0, t0), opt0, eq)
+	s.compare(b.After(s1, t1), opt1, eq)
 }
 
-// markTrivial marks the edits of a trimmed range [smin, smax) x [tmin, tmax)
-// in rx and ry if one side is empty or the range is 1x1, and reports whether
-// it did.
-func markTrivial(rx, ry rvecs.Vec, smin, smax, tmin, tmax int) bool {
+// markTrivial marks the edits of a trimmed block b in rx and ry if one side is
+// empty or b is 1x1, and reports whether it did.
+func markTrivial(rx, ry rvecs.Vec, b block.Block) bool {
 	switch {
-	case smin == smax:
-		ry.SetRange(tmin, tmax)
+	case b.X0 == b.X1:
+		ry.SetRange(b.Y0, b.Y1)
 		return true
-	case tmin == tmax:
-		rx.SetRange(smin, smax)
+	case b.Y0 == b.Y1:
+		rx.SetRange(b.X0, b.X1)
 		return true
-	case smax-smin == 1 && tmax-tmin == 1:
+	case b.X1-b.X0 == 1 && b.Y1-b.Y0 == 1:
 		// Trimming guarantees the two elements differ.
-		rx.Set(smin)
-		ry.Set(tmin)
+		rx.Set(b.X0)
+		ry.Set(b.Y0)
 		return true
 	default:
 		return false
@@ -146,21 +148,47 @@ func markTrivial(rx, ry rvecs.Vec, smin, smax, tmin, tmax int) bool {
 }
 
 // markTrivialIndexed is like [markTrivial] but marks xidx[i] and yidx[j] for
-// positions i and j in the range.
-func markTrivialIndexed(rx, ry rvecs.Vec, xidx, yidx []int, smin, smax, tmin, tmax int) bool {
+// positions i and j in b.
+func markTrivialIndexed(rx, ry rvecs.Vec, xidx, yidx []int, b block.Block) bool {
 	switch {
-	case smin == smax:
-		ry.SetSorted(yidx[tmin:tmax])
+	case b.X0 == b.X1:
+		ry.SetSorted(yidx[b.Y0:b.Y1])
 		return true
-	case tmin == tmax:
-		rx.SetSorted(xidx[smin:smax])
+	case b.Y0 == b.Y1:
+		rx.SetSorted(xidx[b.X0:b.X1])
 		return true
-	case smax-smin == 1 && tmax-tmin == 1:
+	case b.X1-b.X0 == 1 && b.Y1-b.Y0 == 1:
 		// Trimming guarantees the two elements differ.
-		rx.Set(xidx[smin])
-		ry.Set(yidx[tmin])
+		rx.Set(xidx[b.X0])
+		ry.Set(yidx[b.Y0])
 		return true
 	default:
 		return false
 	}
+}
+
+// markSingle marks the edits of a non-empty, trimmed 1xM or Nx1 block (with
+// M >= 2 or N >= 2).
+func markSingle(rx, ry rvecs.Vec, b block.Block, eq func(s, t int) bool) {
+	if b.X1-b.X0 == 1 {
+		for t := b.Y0 + 1; t < b.Y1-1; t++ {
+			if eq(b.X0, t) {
+				ry.SetRange(b.Y0, t)
+				ry.SetRange(t+1, b.Y1)
+				return
+			}
+		}
+		rx.Set(b.X0)
+		ry.SetRange(b.Y0, b.Y1)
+		return
+	}
+	for s := b.X0 + 1; s < b.X1-1; s++ {
+		if eq(s, b.Y0) {
+			rx.SetRange(b.X0, s)
+			rx.SetRange(s+1, b.X1)
+			return
+		}
+	}
+	rx.SetRange(b.X0, b.X1)
+	ry.Set(b.Y0)
 }

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// The segments function is derived from Go's src/internal/diff/diff.go
-// which has the following copyright and license:
+// The anchoring code in this file is derived from Go's
+// src/internal/diff/diff.go, which has the following copyright and license:
 //
 // Copyright 2022 The Go Authors. All rights reserved.
 //
@@ -48,21 +48,36 @@ package impl
 import (
 	"slices"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/pool"
 )
 
-type pair struct{ s, t int }
+var blockPool pool.Slice[block.Block]
 
-// segments returns the pairs of indexes of the longest common subsequence of
-// anchors in x[smin:smax] and y[tmin:tmax], between the sentinels {smin, tmin}
-// and {smax, tmax}. An anchor is an element e with counts[e] == 1+4, which
-// occurs once in x and once in y; both occurrences must be in the ranges.
+// splitAtAnchors finds the longest common subsequence of unique anchors in
+// x[smin:smax] and y[tmin:tmax] (elements e with counts[e] == 1+4 occurring
+// once in x and once in y), extends each non-overlapping anchor backward and
+// forward into a maximal matching block, and returns the remaining active
+// blocks between them.
 //
 // The longest common subsequence algorithm is as described in Thomas G.
 // Szymanski, “A Special Case of the Maximal Common Subsequence Problem,”
 // Princeton TR #170 (January 1975), available at
 // https://research.swtch.com/tgs170.pdf.
-func segments(smin, smax, tmin, tmax int, nanchors int, counts []int, x, y []int) []pair {
+func splitAtAnchors(x, y []int, b block.Block, nanchors int, counts []int) []block.Block {
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
+	if nanchors == 0 {
+		for smax > smin && tmax > tmin && x[smax-1] == y[tmax-1] {
+			smax--
+			tmax--
+		}
+		out := blockPool.GetUncleared(1)[:0]
+		if smin < smax || tmin < tmax {
+			out = append(out, block.Make(smin, tmin, smax, tmax))
+		}
+		return out
+	}
+
 	scratch := pool.Ints.GetUncleared(5*nanchors + len(counts))
 	defer pool.Ints.Put(scratch)
 	buf := scratch
@@ -70,7 +85,7 @@ func segments(smin, smax, tmin, tmax int, nanchors int, counts []int, x, y []int
 	xi, buf = buf[:0:nanchors], buf[nanchors:]
 	yi, buf = buf[:0:nanchors], buf[nanchors:]
 	inv, buf = buf[:0:nanchors], buf[nanchors:]
-	T, buf = buf[:nanchors], buf[nanchors:]
+	T, buf = buf[:0:nanchors], buf[nanchors:]
 	L, buf = buf[:nanchors], buf[nanchors:]
 	// idx maps an anchor's ID to its index in yi. IDs are dense, so a slice
 	// works.
@@ -104,37 +119,88 @@ func segments(smin, smax, tmin, tmax int, nanchors int, counts []int, x, y []int
 	}
 	xi = xi[:n]
 
-	// Apply Algorithm A from Szymanski's paper.
-	// In those terms, A = J = inv and B = [0, len(yi)).
-	// We add sentinel pairs {0,0}, and {len(x),len(y)}
-	// to the returned sequence, to help the processing loop.
-	J := inv
-	T, L = T[:n], L[:n]
-	for i := range T {
-		T[i] = len(yi) // larger than every J[i]
-	}
-	for i := range n {
-		k, _ := slices.BinarySearch(T, J[i])
-		T[k] = J[i]
-		L[i] = k + 1
-	}
-	k := 0
-	for _, v := range L {
-		if k < v {
-			k = v
+	// Apply Algorithm A from Szymanski's paper: A = inv and B = [0, len(yi)).
+	// Extend each selected anchor into a maximal matching block and collect the
+	// active blocks in between.
+	sel := szymanskiLIS(inv, T, L[:n])
+	out := blockPool.GetUncleared(len(sel) + 1)[:0]
+	cx, cy := smin, tmin
+	for _, i := range sel {
+		ax, ay := xi[i], yi[inv[i]]
+		if ax < cx || ay < cy {
+			continue
+		}
+		m := extendAnchor(x, y, cx, cy, ax, ay, smax, tmax)
+		if cx < m.X0 || cy < m.Y0 {
+			out = append(out, block.Make(cx, cy, m.X0, m.Y0))
+		}
+		cx, cy = m.X1, m.Y1
+		if cx >= smax && cy >= tmax {
+			return out
 		}
 	}
-	anchors := make([]pair, 2+k)
-	anchors[1+k] = pair{smax, tmax} // sentinel at end
-	// Taking the last i with L[i] == k for each k gives an increasing
-	// sequence: an earlier i' with L[i'] == k-1 and J[i'] > J[i] would extend
-	// the predecessor of i to length k.
-	for i := n - 1; i >= 0; i-- {
-		if L[i] == k {
-			anchors[k] = pair{xi[i], yi[J[i]]}
-			k--
+	for smax > cx && tmax > cy && x[smax-1] == y[tmax-1] {
+		smax--
+		tmax--
+	}
+	if cx < smax || cy < tmax {
+		out = append(out, block.Make(cx, cy, smax, tmax))
+	}
+	return out
+}
+
+// szymanskiLIS computes the longest strictly increasing subsequence of vals
+// using scratch slices tScratch (cap >= len(vals)) and lScratch (len == len(vals)),
+// returning the selected indices of vals in increasing order stored in tScratch[:k].
+func szymanskiLIS(vals, tScratch, lScratch []int) []int {
+	t := tScratch[:0]
+	for i, v := range vals {
+		if len(t) == 0 || v > t[len(t)-1] {
+			t = append(t, v)
+			lScratch[i] = len(t)
+		} else {
+			k, _ := slices.BinarySearch(t, v)
+			t[k] = v
+			lScratch[i] = k + 1
 		}
 	}
-	anchors[0] = pair{smin, tmin} // sentinel at start
-	return anchors
+	k := len(t)
+	// Taking the last i with lScratch[i] == rem for each rem gives a strictly
+	// increasing value sequence: an earlier i' with lScratch[i'] == rem-1 and
+	// vals[i'] >= vals[i] would have extended to length >= rem at i.
+	rem := k
+	for i := len(vals) - 1; i >= 0 && rem > 0; i-- {
+		if lScratch[i] == rem {
+			rem--
+			t[rem] = i
+		}
+	}
+	return t
+}
+
+// extendAnchor expands the anchor match (ax, ay) backward (stopping at minX,
+// minY) and forward (stopping at maxX, maxY) across matching elements of x and
+// y, returning the resulting matched block.
+func extendAnchor(x, y []int, minX, minY, ax, ay, maxX, maxY int) block.Block {
+	x0, y0 := ax, ay
+	for x0 > minX && y0 > minY && x[x0-1] == y[y0-1] {
+		x0--
+		y0--
+	}
+	x1, y1 := ax+1, ay+1
+	for x1 < maxX && y1 < maxY && x[x1] == y[y1] {
+		x1++
+		y1++
+	}
+	return block.Make(x0, y0, x1, y1)
+}
+
+// maxBlockDiag returns the maximum (X1-X0)+(Y1-Y0) across bs so the Myers
+// workspace can be sized once across all anchor active.
+func maxBlockDiag(bs []block.Block) int {
+	m := 0
+	for _, b := range bs {
+		m = max(m, b.Size())
+	}
+	return m
 }

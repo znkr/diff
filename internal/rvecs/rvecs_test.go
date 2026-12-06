@@ -23,6 +23,8 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+
+	"znkr.io/diff/internal/block"
 )
 
 func TestMake(t *testing.T) {
@@ -261,7 +263,7 @@ func TestCursor(t *testing.T) {
 		{S0: 3, S1: 4, T0: 3, T1: 5, MS: 4, MT: 5, MK: 1},
 	}
 	var got []step
-	for c := NewCursor(0, 5, 0, 6); c.Step(rx, ry); {
+	for c := NewCursor(block.Make(0, 0, 5, 6)); c.Step(rx, ry); {
 		got = append(got, step{c.S0, c.S1, c.T0, c.T1, c.MS, c.MT, c.MK})
 	}
 	if !slices.Equal(got, want) {

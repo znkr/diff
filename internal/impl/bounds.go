@@ -14,26 +14,28 @@
 
 package impl
 
-func trimBounds[T comparable](x, y []T, smin, smax, tmin, tmax int) (int, int, int, int) {
-	for smin < smax && tmin < tmax && x[smin] == y[tmin] {
-		smin++
-		tmin++
+import "znkr.io/diff/internal/block"
+
+func trimBounds[T comparable](x, y []T, b block.Block) block.Block {
+	for b.X0 < b.X1 && b.Y0 < b.Y1 && x[b.X0] == y[b.Y0] {
+		b.X0++
+		b.Y0++
 	}
-	for smax > smin && tmax > tmin && x[smax-1] == y[tmax-1] {
-		smax--
-		tmax--
+	for b.X1 > b.X0 && b.Y1 > b.Y0 && x[b.X1-1] == y[b.Y1-1] {
+		b.X1--
+		b.Y1--
 	}
-	return smin, smax, tmin, tmax
+	return b
 }
 
-func trimBoundsEq[T any](x, y []T, smin, smax, tmin, tmax int, eq func(a, b T) bool) (int, int, int, int) {
-	for smin < smax && tmin < tmax && eq(x[smin], y[tmin]) {
-		smin++
-		tmin++
+func trimBoundsEq[T any](x, y []T, b block.Block, eq func(a, b T) bool) block.Block {
+	for b.X0 < b.X1 && b.Y0 < b.Y1 && eq(x[b.X0], y[b.Y0]) {
+		b.X0++
+		b.Y0++
 	}
-	for smax > smin && tmax > tmin && eq(x[smax-1], y[tmax-1]) {
-		smax--
-		tmax--
+	for b.X1 > b.X0 && b.Y1 > b.Y0 && eq(x[b.X1-1], y[b.Y1-1]) {
+		b.X1--
+		b.Y1--
 	}
-	return smin, smax, tmin, tmax
+	return b
 }
