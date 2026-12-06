@@ -15,80 +15,11 @@
 package blockmatch
 
 import (
-	"slices"
 	"strconv"
 	"testing"
 
 	"znkr.io/diff/internal/block"
 )
-
-func TestInvertBlocks(t *testing.T) {
-	tests := []struct {
-		name    string
-		outer   block.Block
-		matched []block.Block
-		want    []block.Block
-	}{
-		{
-			name:    "empty_matched_nonempty_outer",
-			outer:   block.Make(10, 10, 60, 55),
-			matched: nil,
-			want:    []block.Block{block.Make(10, 10, 60, 55)},
-		},
-		{
-			name:    "empty_matched_empty_outer",
-			outer:   block.Make(10, 20, 10, 20),
-			matched: nil,
-			want:    nil,
-		},
-		{
-			name:    "full_cover",
-			outer:   block.Make(10, 10, 60, 60),
-			matched: []block.Block{block.Make(10, 10, 60, 60)},
-			want:    nil,
-		},
-		{
-			name:  "insertion_and_trailing_deletion",
-			outer: block.Make(10, 10, 60, 55),
-			matched: []block.Block{
-				block.Make(10, 10, 30, 30),
-				block.Make(30, 35, 50, 55), // 0x5 insertion before second block
-			},
-			want: []block.Block{
-				block.Make(30, 30, 30, 35),
-				block.Make(50, 55, 60, 55),
-			},
-		},
-		{
-			name:  "leading_middle_trailing",
-			outer: block.Make(0, 0, 100, 110),
-			matched: []block.Block{
-				block.Make(5, 10, 25, 30),
-				block.Make(40, 45, 70, 75),
-				block.Make(70, 75, 90, 95), // directly touches previous block
-			},
-			want: []block.Block{
-				block.Make(0, 0, 5, 10),
-				block.Make(25, 30, 40, 45),
-				block.Make(90, 95, 100, 110),
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Test both exact-capacity (forces append growth) and +1 capacity (in-place).
-			for _, extraCap := range []int{0, 1} {
-				buf := make([]block.Block, len(tt.matched), len(tt.matched)+extraCap)
-				copy(buf, tt.matched)
-				got := invertBlocks(tt.outer, buf)
-				if !slices.Equal(got, tt.want) {
-					t.Fatalf("extraCap=%d: invertBlocks = %+v, want %+v", extraCap, got, tt.want)
-				}
-			}
-		})
-	}
-}
 
 func verifyActiveValid[T comparable](t *testing.T, x, y []T, outer block.Block, active []block.Block) {
 	t.Helper()
