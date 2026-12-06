@@ -333,6 +333,33 @@ func TestSplitSpanTightBuffer(t *testing.T) {
 	}
 }
 
+func TestCommonPrefixLines(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{"", "", 0},
+		{"", "a\n", 0},
+		{"a\n", "", 0},
+		{"a\nb\n", "a\nc\n", 1},
+		{"a\nb\n", "a\nb\n", 2},
+		{"a\nfoo", "a\nfoo", 2},
+		{"a\nfoo", "a\nfoo\n", 1},
+		{"a\nfoo\n", "a\nfoo", 1},
+		{"a\nfoo", "a\nfoobar", 1},
+		{"a\nfoobar", "a\nfoo", 1},
+		{"a\nfoo\n", "a\nfoo\nbar\n", 2},
+		{"foo", "foo", 1},
+		{"foo", "bar", 0},
+		{"foo", "foo\n", 0},
+	}
+	for _, tt := range tests {
+		if got := CommonPrefixLines(mem.UnsafeString(tt.a), mem.UnsafeString(tt.b)); got != tt.want {
+			t.Errorf("CommonPrefixLines(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
 // all returns all lines of l.
 func all(l *Lines) []string {
 	out := make([]string, l.Len())

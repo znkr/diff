@@ -35,7 +35,7 @@ func TestSplitAtAnchors(t *testing.T) {
 		x, y := gen(), gen()
 		// counts follows the encoding of preprocess: occurrences in x count
 		// 1 up to 2, occurrences in y count 4 up to 8.
-		counts := make([]int, 12)
+		counts := make([]byte, 12)
 		for _, e := range x {
 			counts[e] = min(counts[e]+1, 2)
 		}
@@ -102,7 +102,7 @@ func TestSplitAtAnchors(t *testing.T) {
 
 // longestAnchorSequence returns the length of the longest sequence of anchors
 // in x[smin:] and y[tmin:] that is increasing in x and y.
-func longestAnchorSequence(x, y []int, smin, tmin int, counts []int) int {
+func longestAnchorSequence(x, y []int, smin, tmin int, counts []byte) int {
 	type pos struct{ s, t int }
 	var ps []pos
 	for s := smin; s < len(x); s++ {
