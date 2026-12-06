@@ -83,10 +83,6 @@ func shouldSwap(b block.Block) bool {
 	return b.Y1-b.Y0 < b.X1-b.X0 && b.Y1 > b.Y0
 }
 
-func transposeBlock(b block.Block) block.Block {
-	return block.Make(b.Y0, b.X0, b.Y1, b.X1)
-}
-
 func (p *preprocessed) unswap(swapped bool) {
 	if swapped {
 		p.x0, p.y0 = p.y0, p.x0
@@ -104,7 +100,7 @@ func preprocess[T comparable](rx, ry rvecs.Vec, x, y []T, b block.Block) preproc
 	if swapped {
 		rx, ry = ry, rx
 		x, y = y, x
-		b = transposeBlock(b)
+		b = b.Swap()
 	}
 	p := preprocessOrdered(rx, ry, x, y, b)
 	p.unswap(swapped)
@@ -274,7 +270,7 @@ func preprocessLines(rx, ry rvecs.Vec, x, y *lines.Lines, b block.Block) preproc
 	if swapped {
 		rx, ry = ry, rx
 		x, y = y, x
-		b = transposeBlock(b)
+		b = b.Swap()
 	}
 	p := preprocessLinesOrdered(rx, ry, x, y, b)
 	p.unswap(swapped)
@@ -309,7 +305,7 @@ func preprocessHash[T any](rx, ry rvecs.Vec, x, y []T, b block.Block, h maphash.
 	if swapped {
 		rx, ry = ry, rx
 		x, y = y, x
-		b = transposeBlock(b)
+		b = b.Swap()
 	}
 	p := preprocessHashOrdered(rx, ry, x, y, b, h)
 	p.unswap(swapped)
@@ -329,7 +325,6 @@ func preprocessHashWith[T any, S slotUint](rx, ry rvecs.Vec, x, y []T, b block.B
 	// The zero Hash has a random seed, and Reset keeps it.
 	var mh maphash.Hash
 	tab := newIDTable[S](len(xr))
-	defer tab.release()
 
 	for i, e := range xr {
 		mh.Reset()
@@ -360,6 +355,7 @@ func preprocessHashWith[T any, S slotUint](rx, ry rvecs.Vec, x, y []T, b block.B
 		}
 		p.addY(id, b.Y0+i)
 	}
+	tab.release()
 	p.filterX(rx, b.X0)
 	return p
 }

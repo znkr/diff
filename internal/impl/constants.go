@@ -14,6 +14,8 @@
 
 package impl
 
+import "math"
+
 // minCostLimit is a lower bound for the TOO_EXPENSIVE heuristic. That is the
 // heuristic is only applied when the cost exceeds this number (large files with
 // a lot of differences).
@@ -35,4 +37,12 @@ const (
 const (
 	// Minimum length for enabling the anchoring heuristic.
 	anchoringHeuristicMinInputLen = 5_000
+)
+
+// Constants for exact linear-space Bidirectional Myers-Wu O((|N-M|+P)*P).
+const (
+	// wuNegInf and wuPosInf are sentinels safe from underflow/overflow when
+	// adding ±1 or subtracting diagonal offsets.
+	wuNegInf = math.MinInt / 4
+	wuPosInf = math.MaxInt / 4
 )
