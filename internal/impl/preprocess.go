@@ -154,13 +154,14 @@ type preprocessed struct {
 	// number of times an ID appears in x and y, see [preprocess]
 	counts []int
 
+	nreps    int // number of distinct IDs in x
 	nanchors int // number of elements that appear exactly once in x and in y
 
 	scratch []int // backs x0, y0, xidx, yidx, and counts
 }
 
 // newPreprocessed returns a preprocessed with empty x0 and xidx with capacity
-// n, empty y0 and yidx with capacity m, and counts with n zeros. Call
+// n, empty y0 and yidx with capacity m, and counts with length n. Call
 // [preprocessed.release] when it's no longer needed.
 func newPreprocessed(n, m int) preprocessed {
 	var p preprocessed
@@ -171,7 +172,6 @@ func newPreprocessed(n, m int) preprocessed {
 	p.y0, b = b[:0:m], b[m:]
 	p.yidx, b = b[:0:m], b[m:]
 	p.counts = b[:n:n]
-	clear(p.counts)
 	return p
 }
 
@@ -181,8 +181,11 @@ func (p *preprocessed) release() { pool.Ints.Put(p.scratch) }
 
 // addX appends the ID of the next element of x to x0 and counts it.
 func (p *preprocessed) addX(id int) {
-	if c := p.counts[id]; c < 2 {
-		p.counts[id] = c + 1
+	if id == p.nreps {
+		p.counts[id] = 1
+		p.nreps = id + 1
+	} else {
+		p.counts[id] = 2
 	}
 	p.x0 = append(p.x0, id)
 }
@@ -201,9 +204,11 @@ func (p *preprocessed) addY(id, j int) {
 // deletions in rx, and appends the index in x of each remaining element to
 // xidx. It sets nanchors.
 func (p *preprocessed) filterX(rx rvecs.Vec, smin int) {
+	counts := p.counts[:p.nreps]
+	p.counts = counts
 	i := 0
 	for j, e := range p.x0 {
-		if c := p.counts[e]; c > 4 {
+		if c := counts[e]; c > 4 {
 			p.xidx = append(p.xidx, j+smin)
 			p.x0[i] = e
 			if c == 1+4 {
