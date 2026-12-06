@@ -78,10 +78,10 @@ func TestPreprocessLinesMatchesStrings(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			xs, ys := split(tc.x), split(tc.y)
-			xl, emptyY, _ := lines.Split(tc.x, "", nil)
+			xl, emptyY, _ := lines.AppendSplit(nil, tc.x, "", lines.SkipEdges)
 			defer xl.Release()
 			defer emptyY.Release()
-			emptyX, yl, _ := lines.Split("", tc.y, nil)
+			emptyX, yl, _ := lines.AppendSplit(nil, "", tc.y, lines.SkipEdges)
 			defer emptyX.Release()
 			defer yl.Release()
 
@@ -113,7 +113,7 @@ func BenchmarkPreprocessLines(b *testing.B) {
 	for _, name := range []string{"small", "medium", "large01", "large02", "large04", "manifest", "few"} {
 		b.Run(name, func(b *testing.B) {
 			xb, yb := benchdata.Load(b, name)
-			xl, yl, active := lines.Split(string(xb), string(yb), nil)
+			xl, yl, active := lines.AppendSplit(nil, string(xb), string(yb), lines.SkipEdges)
 			defer xl.Release()
 			defer yl.Release()
 			rx, ry := rvecs.Make(xl.Len(), yl.Len())

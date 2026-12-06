@@ -42,3 +42,16 @@ func equalMask64(w []byte, target simd.Uint8s) uint64 {
 	q := p01.ConcatAddPairs(p23)
 	return q.ConcatAddPairs(q).ReshapeToUint64s().Elem(0)
 }
+
+// maskBits returns a bitmask with bit j set iff lane j of m is set.
+func maskBits(m simd.Mask8s) uint64 {
+	am, ok := m.ToArch().(archsimd.Mask8x16)
+	if !ok {
+		return maskBitsScalar(m)
+	}
+	wb := archsimd.LoadUint8x16Array(&bitWeights)
+	b := am.ToInt8x16().ToBits().And(wb)
+	p := b.ConcatAddPairs(b)
+	q := p.ConcatAddPairs(p)
+	return uint64(q.ConcatAddPairs(q).ReshapeToUint16s().Elem(0))
+}

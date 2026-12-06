@@ -29,20 +29,20 @@ func parallelSplit(bs []block.Block, minElems int) int {
 	if len(bs) < 2 || runtime.GOMAXPROCS(0) <= 1 {
 		return 0
 	}
-	tot := 0
+	total := 0
 	for _, b := range bs {
-		tot += b.Size()
+		total += b.Size()
 	}
-	if tot < minElems {
+	if total < minElems {
 		return 0
 	}
-	half := tot / 2
-	acc := 0
+	half := total / 2
+	sum := 0
 	bestSplit := 1
-	bestDiff := tot + 1
+	bestDiff := total + 1
 	for i := range len(bs) - 1 {
-		acc += bs[i].Size()
-		d := acc - half
+		sum += bs[i].Size()
+		d := sum - half
 		if d < 0 {
 			d = -d
 		}

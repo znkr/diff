@@ -23,3 +23,8 @@ import "simd"
 func equalMask64(w []byte, target simd.Uint8s) uint64 {
 	return equalMask64Scalar(w, target)
 }
+
+// maskBits returns a bitmask with bit j set iff lane j of m is set.
+func maskBits(m simd.Mask8s) uint64 {
+	return maskBitsScalar(m)
+}

@@ -322,6 +322,12 @@
 // diffs than other heuristics we use to limit the time complexity of the
 // algorithm. However, this heuristic only works for comparable types.
 //
+// BLOCK_SKIPPING: In non-minimal modes, large inputs with scattered local edits
+// are pre-scanned for large unchanged interior blocks (byte-level in
+// internal/lines and slice-level in internal/blockmatch) and split into smaller
+// active regions before hashing or running Myers. See "Interior Unchanged-Block
+// Skipping" below.
+//
 // GOOD_DIAGONAL: A heuristic used by many diff implementations to eagerly use a
 // good diagonal as a split point instead of trying to find an optimal one.
 //
@@ -330,6 +336,30 @@
 // diffs. If the search for an optimal d-path exceeds a cost limit (in terms of
 // d), the search is aborted and the furthest reaching d-path that optimizes x +
 // y is used to determine a split.
+//
+// # Interior Unchanged-Block Skipping
+//
+// Common prefix and suffix trimming removes matching regions at the start and
+// end of the inputs, but large files often have scattered local edits with
+// large unchanged blocks between them. In non-minimal modes (Default and Fast),
+// both internal/lines (via AppendSplit) and internal/blockmatch (via
+// AppendActive and AppendActiveFunc) share [blockmatch.Scan] to find unchanged
+// interior blocks.
+//
+// [blockmatch.Scan] probes x at adaptive strides, searches progressively wider
+// windows in y around the expected offset (plus the end-aligned offset when
+// input lengths differ), and expands each match within the suffix after the
+// previous accepted block. A diagonal corridor gate rejects short off-corridor
+// matches, and bounding each probe by the previous block's end ensures accepted
+// blocks are ordered and non-crossing.
+//
+// Kept interior blocks are skipped without line splitting (represented as lazy
+// gaps in lines.Lines), hashing, or DP. Only the remaining active blocks are
+// diffed, across 2 cores via solveBlocks when the active work is large. Within
+// each preprocessed integer block, solverInt runs trivial shortcuts, myersInt
+// (Myers / Bidirectional Wu), and bitLCS (Bit-Parallel LCS with Hirschberg
+// divide-and-conquer); solverFunc runs myersFunc over custom equality
+// predicates.
 //
 // # Patience Diff (aka Anchored Diff)
 //
