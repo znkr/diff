@@ -106,16 +106,6 @@ func diffInt(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
 	if markTrivialIndexed(rx, ry, p.xidx, p.yidx, b) {
 		return
 	}
-	if cfg.Mode == config.ModeFast {
-		// Fast mode uses patience diff.
-		active := splitAtAnchors(b, p.nanchors, p.counts, p.x0, p.y0)
-		for _, a := range active {
-			rx.SetSorted(p.xidx[a.X0:a.X1])
-			ry.SetSorted(p.yidx[a.Y0:a.Y1])
-		}
-		blockPool.Put(active)
-		return
-	}
 
 	totalDiag := b.Size()
 	var s solverInt
@@ -157,7 +147,7 @@ func (d sliceDiff[T]) solveBlock(rx, ry rvecs.Vec, b block.Block) {
 	if markTrivial(rx, ry, b) {
 		return
 	}
-	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
 		markSingle(rx, ry, b, func(s, t int) bool { return d.x[s] == d.y[t] })
 		return
 	}
@@ -189,7 +179,7 @@ func (d hashDiff[T]) solveBlock(rx, ry rvecs.Vec, b block.Block) {
 	if markTrivial(rx, ry, b) {
 		return
 	}
-	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
 		markSingle(rx, ry, b, func(s, t int) bool { return d.h.Equal(d.x[s], d.y[t]) })
 		return
 	}
@@ -209,7 +199,7 @@ func (d lineDiff) solveBlock(rx, ry rvecs.Vec, b block.Block) {
 	}
 	xs, xb := d.x.Offsets(b.X0, b.X1)
 	ys, yb := d.y.Offsets(b.Y0, b.Y1)
-	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
 		markSingle(rx, ry, b, func(s, t int) bool {
 			si, ti := s-b.X0, t-b.Y0
 			return xs[xb[si]:xb[si+1]] == ys[yb[ti]:yb[ti+1]]

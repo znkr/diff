@@ -23,7 +23,7 @@
 //
 // Performance: Default complexity is O(N^1.5 log N) time and O(N) space. With
 // [diff.Minimal], time complexity becomes O(ND) where N = len(x) + len(y) and D
-// is the number of edits. With [diff.Fast], time complexity is O(N log N).
+// is the number of edits.
 package textdiff
 
 import (
@@ -79,7 +79,7 @@ type Hunk[T string | []byte] struct {
 // If x and y are identical, the output has length zero.
 //
 // The following options are supported: [diff.Context], [diff.Minimal],
-// [diff.Fast], [IndentHeuristic]
+// [IndentHeuristic]
 //
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
@@ -127,8 +127,7 @@ func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
 // Edits returns edits for every element in the input. If x and y are identical,
 // the output will consist of a match edit for every input element.
 //
-// The following options are supported: [diff.Minimal], [diff.Fast],
-// [IndentHeuristic]
+// The following options are supported: [diff.Minimal], [IndentHeuristic]
 //
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
@@ -191,7 +190,7 @@ const missingNewline = "\n\\ No newline at end of file\n"
 // convert from one to the other in unified format.
 //
 // The following options are supported: [diff.Context], [diff.Minimal],
-// [diff.Fast], [IndentHeuristic], [TerminalColors], [UnifiedHeader]
+// [IndentHeuristic], [TerminalColors], [UnifiedHeader]
 //
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
@@ -204,7 +203,7 @@ func Unified[T string | []byte](x, y T, opts ...Option) T {
 // extended buffer. If x and y are identical, it returns dst.
 //
 // The following options are supported: [diff.Context], [diff.Minimal],
-// [diff.Fast], [IndentHeuristic], [TerminalColors], [UnifiedHeader]
+// [IndentHeuristic], [TerminalColors], [UnifiedHeader]
 //
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
@@ -219,7 +218,7 @@ func AppendUnified[T string | []byte](dst []byte, x, y T, opts ...Option) []byte
 // the first error from w and returns it.
 //
 // The following options are supported: [diff.Context], [diff.Minimal],
-// [diff.Fast], [IndentHeuristic], [TerminalColors], [UnifiedHeader]
+// [IndentHeuristic], [TerminalColors], [UnifiedHeader]
 //
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
