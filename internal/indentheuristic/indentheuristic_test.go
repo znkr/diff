@@ -52,7 +52,7 @@ func TestApply(t *testing.T) {
 			}
 
 			x, y, rx, ry := parse(t, input)
-			xl, yl, _ := lines.Split(strings.Join(x, ""), strings.Join(y, ""), nil)
+			xl, yl, _ := lines.AppendSplit(nil, strings.Join(x, ""), strings.Join(y, ""), lines.SkipEdges)
 			defer xl.Release()
 			defer yl.Release()
 			Apply(&xl, &yl, rx, ry)

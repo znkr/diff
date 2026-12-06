@@ -74218,19 +74218,10 @@ func rewriteBlockAMD64(b *Block) bool {
  	return false
  }
  func rewriteValueAMD64_OpAMD64ANDQ(v *Value) bool {
-@@ -3170,6 +3233,29 @@
- 		}
- 		break
- 	}
-+	// match: (ANDQ (NOTQ (SHLXQ (MOVQconst [1]) y)) x)
-+	// result: (BTRQ x y)
-+	for {
-+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
-+			if v_0.Op != OpAMD64NOTQ {
-+				continue
-+			}
-+			v_0_0 := v_0.Args[0]
-+			if v_0_0.Op != OpAMD64SHLXQ {
+@@ -3156,6 +3219,29 @@
+ 			}
+ 			v_0_0 := v_0.Args[0]
+ 			if v_0_0.Op != OpAMD64SHLQ {
 +				continue
 +			}
 +			y := v_0_0.Args[1]
@@ -74245,9 +74236,18 @@ func rewriteBlockAMD64(b *Block) bool {
 +		}
 +		break
 +	}
- 	// match: (ANDQ (MOVQconst [c]) x)
- 	// cond: isUint64PowerOfTwo(^c) && uint64(^c) >= 128
- 	// result: (BTRQconst [int8(log64(^c))] x)
++	// match: (ANDQ (NOTQ (SHLXQ (MOVQconst [1]) y)) x)
++	// result: (BTRQ x y)
++	for {
++		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
++			if v_0.Op != OpAMD64NOTQ {
++				continue
++			}
++			v_0_0 := v_0.Args[0]
++			if v_0_0.Op != OpAMD64SHLXQ {
+ 				continue
+ 			}
+ 			y := v_0_0.Args[1]
 @@ -3873,6 +3959,22 @@
  		v.AddArg2(y, x)
  		return true
@@ -74294,18 +74294,10 @@ func rewriteBlockAMD64(b *Block) bool {
  	return false
  }
  func rewriteValueAMD64_OpAMD64BTQconst(v *Value) bool {
-@@ -3981,6 +4099,22 @@
- 		v.AddArg2(y, x)
- 		return true
- 	}
-+	// match: (BTQconst [0] s:(SHRXQ x y))
-+	// result: (BTQ y x)
-+	for {
-+		if auxIntToInt8(v.AuxInt) != 0 {
-+			break
-+		}
-+		s := v_0
-+		if s.Op != OpAMD64SHRXQ {
+@@ -3973,6 +4091,22 @@
+ 		}
+ 		s := v_0
+ 		if s.Op != OpAMD64SHRQ {
 +			break
 +		}
 +		y := s.Args[1]
@@ -74314,9 +74306,17 @@ func rewriteBlockAMD64(b *Block) bool {
 +		v.AddArg2(y, x)
 +		return true
 +	}
- 	return false
- }
- func rewriteValueAMD64_OpAMD64BTRLconst(v *Value) bool {
++	// match: (BTQconst [0] s:(SHRXQ x y))
++	// result: (BTQ y x)
++	for {
++		if auxIntToInt8(v.AuxInt) != 0 {
++			break
++		}
++		s := v_0
++		if s.Op != OpAMD64SHRXQ {
+ 			break
+ 		}
+ 		y := s.Args[1]
 @@ -15890,6 +16024,25 @@
  		}
  		break
@@ -75213,10 +75213,24 @@ func rewriteBlockAMD64(b *Block) bool {
  	// match: (ORQ (SHRQ lo bits) (SHLQ hi (NEGQ bits)))
  	// result: (SHRDQ lo hi bits)
  	for {
-@@ -17837,6 +18825,54 @@
- 		}
- 		break
- 	}
+@@ -17823,6 +18811,54 @@
+ 			bits := v_0.Args[1]
+ 			lo := v_0.Args[0]
+ 			if v_1.Op != OpAMD64SHRQ {
++				continue
++			}
++			_ = v_1.Args[1]
++			hi := v_1.Args[0]
++			v_1_1 := v_1.Args[1]
++			if v_1_1.Op != OpAMD64NEGQ || bits != v_1_1.Args[0] {
++				continue
++			}
++			v.reset(OpAMD64SHLDQ)
++			v.AddArg3(lo, hi, bits)
++			return true
++		}
++		break
++	}
 +	// match: (ORQ (SHRXQ lo bits) (SHLXQ hi (NEGQ bits)))
 +	// result: (SHRDQ lo hi bits)
 +	for {
@@ -75251,23 +75265,9 @@ func rewriteBlockAMD64(b *Block) bool {
 +			bits := v_0.Args[1]
 +			lo := v_0.Args[0]
 +			if v_1.Op != OpAMD64SHRXQ {
-+				continue
-+			}
-+			_ = v_1.Args[1]
-+			hi := v_1.Args[0]
-+			v_1_1 := v_1.Args[1]
-+			if v_1_1.Op != OpAMD64NEGQ || bits != v_1_1.Args[0] {
-+				continue
-+			}
-+			v.reset(OpAMD64SHLDQ)
-+			v.AddArg3(lo, hi, bits)
-+			return true
-+		}
-+		break
-+	}
- 	// match: (ORQ (MOVQconst [c]) (MOVQconst [d]))
- 	// result: (MOVQconst [c|d])
- 	for {
+ 				continue
+ 			}
+ 			_ = v_1.Args[1]
 @@ -22062,6 +23098,60 @@
  		}
  		break

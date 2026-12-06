@@ -61194,10 +61194,12 @@ func rewriteBlockARM64(b *Block) bool {
  	return false
  }
  func rewriteValueARM64_OpARM64MOVBstorezeroidx(v *Value) bool {
-@@ -10744,27 +9165,6 @@
+@@ -10742,27 +9163,6 @@
+ 		v.reset(OpARM64MOVBstorezero)
+ 		v.AuxInt = int32ToAuxInt(int32(c))
  		v.AddArg2(idx, mem)
- 		return true
- 	}
+-		return true
+-	}
 -	// match: (MOVBstorezeroidx ptr (ADDconst [1] idx) x:(MOVBstorezeroidx ptr idx mem))
 -	// cond: x.Uses == 1 && clobber(x)
 -	// result: (MOVHstorezeroidx ptr idx mem)
@@ -61217,11 +61219,9 @@ func rewriteBlockARM64(b *Block) bool {
 -		}
 -		v.reset(OpARM64MOVHstorezeroidx)
 -		v.AddArg3(ptr, idx, mem)
--		return true
--	}
+ 		return true
+ 	}
  	return false
- }
- func rewriteValueARM64_OpARM64MOVDload(v *Value) bool {
 @@ -11331,6 +9731,48 @@
  	v_0 := v.Args[0]
  	b := v.Block
@@ -61911,10 +61911,13 @@ func rewriteBlockARM64(b *Block) bool {
  	return false
  }
  func rewriteValueARM64_OpARM64MOVHstorezeroidx(v *Value) bool {
-@@ -13624,27 +11454,6 @@
- 		v.AddArg3(ptr, idx, mem)
- 		return true
- 	}
+@@ -13621,27 +11451,6 @@
+ 		ptr := v_1
+ 		mem := v_2
+ 		v.reset(OpARM64MOVHstorezeroidx2)
+-		v.AddArg3(ptr, idx, mem)
+-		return true
+-	}
 -	// match: (MOVHstorezeroidx ptr (ADDconst [2] idx) x:(MOVHstorezeroidx ptr idx mem))
 -	// cond: x.Uses == 1 && clobber(x)
 -	// result: (MOVWstorezeroidx ptr idx mem)
@@ -61933,12 +61936,9 @@ func rewriteBlockARM64(b *Block) bool {
 -			break
 -		}
 -		v.reset(OpARM64MOVWstorezeroidx)
--		v.AddArg3(ptr, idx, mem)
--		return true
--	}
- 	return false
- }
- func rewriteValueARM64_OpARM64MOVHstorezeroidx2(v *Value) bool {
+ 		v.AddArg3(ptr, idx, mem)
+ 		return true
+ 	}
 @@ -14862,206 +12671,6 @@
  		v.AddArg3(ptr, x, mem)
  		return true
@@ -62274,10 +62274,13 @@ func rewriteBlockARM64(b *Block) bool {
  	return false
  }
  func rewriteValueARM64_OpARM64MOVWstorezeroidx(v *Value) bool {
-@@ -15513,27 +13008,6 @@
- 		v.AddArg3(ptr, idx, mem)
- 		return true
- 	}
+@@ -15510,27 +13005,6 @@
+ 		ptr := v_1
+ 		mem := v_2
+ 		v.reset(OpARM64MOVWstorezeroidx4)
+-		v.AddArg3(ptr, idx, mem)
+-		return true
+-	}
 -	// match: (MOVWstorezeroidx ptr (ADDconst [4] idx) x:(MOVWstorezeroidx ptr idx mem))
 -	// cond: x.Uses == 1 && clobber(x)
 -	// result: (MOVDstorezeroidx ptr idx mem)
@@ -62296,12 +62299,9 @@ func rewriteBlockARM64(b *Block) bool {
 -			break
 -		}
 -		v.reset(OpARM64MOVDstorezeroidx)
--		v.AddArg3(ptr, idx, mem)
--		return true
--	}
- 	return false
- }
- func rewriteValueARM64_OpARM64MOVWstorezeroidx4(v *Value) bool {
+ 		v.AddArg3(ptr, idx, mem)
+ 		return true
+ 	}
 @@ -17529,7 +15003,6 @@
  func rewriteValueARM64_OpARM64OR(v *Value) bool {
  	v_1 := v.Args[1]
