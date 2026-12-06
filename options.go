@@ -16,7 +16,8 @@ package diff
 
 import "znkr.io/diff/internal/config"
 
-// Option configures the behavior of comparison functions.
+// Option configures the behavior of comparison functions. If an option is
+// provided multiple times, the last one wins.
 type Option = config.DiffOption
 
 // Context sets the number of unchanged elements to include around each hunk.

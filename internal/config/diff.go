@@ -45,7 +45,7 @@ type Diff struct {
 	// Diff algorithm mode.
 	Mode Mode
 
-	// If set, textdiff will apply indent heuristics.
+	// If set, textdiff applies indent heuristics.
 	IndentHeuristic bool
 
 	// Unified diff output configuration.
@@ -60,16 +60,13 @@ type Diff struct {
 // Unified configures the output of textdiff.Unified, textdiff.AppendUnified
 // and textdiff.WriteUnified.
 type Unified struct {
-	// If not nil, the output starts with the file header "--- X" and "+++ Y".
-	Header *UnifiedHeaderConfig
+	// If HasHeader is true, the output starts with the file header
+	// "--- HeaderX" and "+++ HeaderY".
+	HasHeader        bool
+	HeaderX, HeaderY string
 
 	// Color escape sequences. The zero value disables colors.
 	Color ColorConfig
-}
-
-// UnifiedHeaderConfig holds the labels of the file header of a unified diff.
-type UnifiedHeaderConfig struct {
-	X, Y string
 }
 
 type ColorConfig struct {
@@ -87,7 +84,8 @@ var DefaultDiff = Diff{
 	ForceAnchoringHeuristic: false,
 }
 
-// DiffFlag describes a single diff config entry.
+// DiffFlag describes a single diff config entry. This is used to detect if
+// options are passed to a function that does not support them.
 type DiffFlag int
 
 const (
@@ -104,8 +102,14 @@ type DiffOption func(*Diff) DiffFlag
 
 // FromDiffOptions creates a Diff configuration from a set of options.
 func FromDiffOptions(opts []DiffOption, allowed DiffFlag) Diff {
+	if len(opts) == 0 {
+		return DefaultDiff
+	}
 	cfg := DefaultDiff
 	for _, opt := range opts {
+		if opt == nil {
+			continue
+		}
 		flag := opt(&cfg)
 		if flag & ^allowed != 0 {
 			panic("Option " + printFlag(flag) + " not allowed here")
