@@ -14,4 +14,26 @@
 
 package impl
 
-//go:generate go tool znkr.io/diff/internal/cmd/specializemyers
+func trimBounds[T comparable](x, y []T, smin, smax, tmin, tmax int) (int, int, int, int) {
+	for smin < smax && tmin < tmax && x[smin] == y[tmin] {
+		smin++
+		tmin++
+	}
+	for smax > smin && tmax > tmin && x[smax-1] == y[tmax-1] {
+		smax--
+		tmax--
+	}
+	return smin, smax, tmin, tmax
+}
+
+func trimBoundsEq[T any](x, y []T, smin, smax, tmin, tmax int, eq func(a, b T) bool) (int, int, int, int) {
+	for smin < smax && tmin < tmax && eq(x[smin], y[tmin]) {
+		smin++
+		tmin++
+	}
+	for smax > smin && tmax > tmin && eq(x[smax-1], y[tmax-1]) {
+		smax--
+		tmax--
+	}
+	return smin, smax, tmin, tmax
+}
