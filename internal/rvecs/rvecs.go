@@ -101,6 +101,17 @@ func (v Vec) SetSorted(idx []int) {
 	}
 }
 
+// OrRange ORs the bits of other in [lo, hi) into v.
+func (v Vec) OrRange(other Vec, lo, hi int) {
+	if lo >= hi {
+		return
+	}
+	wLo, wHi := uint(lo)/64, uint(hi-1)/64
+	for w := wLo; w <= wHi; w++ {
+		v.w[w] |= other.w[w]
+	}
+}
+
 // NextSet returns the smallest j >= i with element j changed, or Len() if there
 // is none.
 func (v Vec) NextSet(i int) int {
@@ -126,13 +137,15 @@ func (v Vec) NextClear(i int) int {
 	if i >= v.n {
 		return v.n
 	}
+	// Bit n-1 (the trailing sentinel) and all padding bits >= n are always 0,
+	// so the first clear bit found is guaranteed to be < v.n.
 	k := uint(i) / 64
 	if w := ^v.w[k] >> (uint(i) % 64); w != 0 {
-		return min(i+bits.TrailingZeros64(w), v.n)
+		return i + bits.TrailingZeros64(w)
 	}
 	for k++; k < uint(len(v.w)); k++ {
 		if w := ^v.w[k]; w != 0 {
-			return min(int(k)*64+bits.TrailingZeros64(w), v.n)
+			return int(k)*64 + bits.TrailingZeros64(w)
 		}
 	}
 	return v.n
@@ -141,18 +154,15 @@ func (v Vec) NextClear(i int) int {
 // PrevSet returns the largest j <= i with element j changed, or -1 if there is
 // none. i must be less than Len().
 func (v Vec) PrevSet(i int) int {
-	if i < 0 {
-		return -1
-	}
-	k := uint(i) / 64
-	// Shift out the bits after i.
-	if w := v.w[k] << (63 - uint(i)%64); w != 0 {
-		return i - bits.LeadingZeros64(w)
-	}
-	for k > 0 {
-		k--
-		if w := v.w[k]; w != 0 {
-			return int(k)*64 + 63 - bits.LeadingZeros64(w)
+	if i >= 0 {
+		k := uint(i) / 64
+		if w := v.w[k] << (63 - uint(i)%64); w != 0 {
+			return i - bits.LeadingZeros64(w)
+		}
+		for ; k > 0; k-- {
+			if w := v.w[k-1]; w != 0 {
+				return int(k)*64 - 1 - bits.LeadingZeros64(w)
+			}
 		}
 	}
 	return -1
@@ -161,18 +171,76 @@ func (v Vec) PrevSet(i int) int {
 // PrevClear returns the largest j <= i with element j unchanged, or -1 if there
 // is none. i must be less than Len().
 func (v Vec) PrevClear(i int) int {
-	if i < 0 {
-		return -1
-	}
-	k := uint(i) / 64
-	if w := ^v.w[k] << (63 - uint(i)%64); w != 0 {
-		return i - bits.LeadingZeros64(w)
-	}
-	for k > 0 {
-		k--
-		if w := ^v.w[k]; w != 0 {
-			return int(k)*64 + 63 - bits.LeadingZeros64(w)
+	if i >= 0 {
+		k := uint(i) / 64
+		if w := ^v.w[k] << (63 - uint(i)%64); w != 0 {
+			return i - bits.LeadingZeros64(w)
+		}
+		for ; k > 0; k-- {
+			if w := ^v.w[k-1]; w != 0 {
+				return int(k)*64 - 1 - bits.LeadingZeros64(w)
+			}
 		}
 	}
 	return -1
+}
+
+// OnesCount returns the number of changed elements in v.
+func (v Vec) OnesCount() int {
+	n := 0
+	for _, w := range v.w {
+		n += bits.OnesCount64(w)
+	}
+	return n
+}
+
+// EditsLen returns the total number of Delete, Insert, and Match operations
+// encoded by valid result vectors rx and ry. Every element of x appears once
+// (as Delete or Match) and each set bit in ry adds one Insert.
+func EditsLen(rx, ry Vec) int {
+	return max(0, rx.Len()-1) + ry.OnesCount()
+}
+
+// Cursor steps across consecutive Delete, Insert, and Match runs of rx and ry
+// within [s0, s1) x [t0, t1).
+type Cursor struct {
+	s, t       int
+	s1, t1     int
+	S0, S1     int // Delete run [S0, S1) in x
+	T0, T1     int // Insert run [T0, T1) in y
+	MS, MT, MK int // Match run [MS, MS+MK) in x and [MT, MT+MK) in y
+}
+
+// NewCursor returns a Cursor over [s0, s1) x [t0, t1).
+func NewCursor(s0, s1, t0, t1 int) Cursor {
+	return Cursor{s: s0, t: t0, s1: s1, t1: t1}
+}
+
+// Step advances c through the next Delete, Insert, and Match runs (any of which
+// may be empty) and reports whether any elements remain in this step.
+func (c *Cursor) Step(rx, ry Vec) bool {
+	s, t, s1, t1 := c.s, c.t, c.s1, c.t1
+	if s >= s1 && t >= t1 {
+		return false
+	}
+	ds := s
+	if s < s1 && rx.Get(s) {
+		s = min(rx.NextClear(s), s1)
+	}
+	dt := t
+	if t < t1 && ry.Get(t) {
+		t = min(ry.NextClear(t), t1)
+	}
+	k := 0
+	ms, mt := s, t
+	if s < s1 && t < t1 {
+		k = min(min(rx.NextSet(s), s1)-s, min(ry.NextSet(t), t1)-t)
+		s += k
+		t += k
+	}
+	c.s, c.t = s, t
+	c.S0, c.S1 = ds, ms
+	c.T0, c.T1 = dt, mt
+	c.MS, c.MT, c.MK = ms, mt, k
+	return true
 }
