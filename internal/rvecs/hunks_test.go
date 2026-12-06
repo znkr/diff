@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"znkr.io/diff/internal/block"
 )
 
 func TestAppendHunks(t *testing.T) {
@@ -42,7 +43,7 @@ func TestAppendHunks(t *testing.T) {
 			ry:      []bool{true, false, false, false, false, true, false},
 			context: 3,
 			wantHunks: []Hunk{
-				{0, 7, 0, 6, 9},
+				{block.Block{X0: 0, X1: 7, Y0: 0, Y1: 6}, 9},
 			},
 			wantEdits: 9,
 		},
@@ -52,7 +53,7 @@ func TestAppendHunks(t *testing.T) {
 			ry:      []bool{true, false, false, false, false, true, false},
 			context: 1,
 			wantHunks: []Hunk{
-				{0, 7, 0, 6, 9}, // overlapping hunks are merged
+				{block.Block{X0: 0, X1: 7, Y0: 0, Y1: 6}, 9}, // overlapping hunks are merged
 			},
 			wantEdits: 9,
 		},
@@ -62,10 +63,10 @@ func TestAppendHunks(t *testing.T) {
 			ry:      []bool{true, false, false, false, false, true, false},
 			context: 0,
 			wantHunks: []Hunk{
-				{0, 1, 0, 1, 2},
-				{2, 3, 2, 2, 1},
-				{5, 6, 4, 4, 1},
-				{7, 7, 5, 6, 1},
+				{block.Block{X0: 0, X1: 1, Y0: 0, Y1: 1}, 2},
+				{block.Block{X0: 2, X1: 3, Y0: 2, Y1: 2}, 1},
+				{block.Block{X0: 5, X1: 6, Y0: 4, Y1: 4}, 1},
+				{block.Block{X0: 7, X1: 7, Y0: 5, Y1: 6}, 1},
 			},
 			wantEdits: 5,
 		},

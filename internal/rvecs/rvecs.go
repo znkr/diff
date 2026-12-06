@@ -22,6 +22,7 @@ package rvecs
 import (
 	"math/bits"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/pool"
 )
 
@@ -202,7 +203,7 @@ func EditsLen(rx, ry Vec) int {
 }
 
 // Cursor steps across consecutive Delete, Insert, and Match runs of rx and ry
-// within [s0, s1) x [t0, t1).
+// within [X0, X1) x [Y0, Y1).
 type Cursor struct {
 	s, t       int
 	s1, t1     int
@@ -211,9 +212,9 @@ type Cursor struct {
 	MS, MT, MK int // Match run [MS, MS+MK) in x and [MT, MT+MK) in y
 }
 
-// NewCursor returns a Cursor over [s0, s1) x [t0, t1).
-func NewCursor(s0, s1, t0, t1 int) Cursor {
-	return Cursor{s: s0, t: t0, s1: s1, t1: t1}
+// NewCursor returns a Cursor over b.
+func NewCursor(b block.Block) Cursor {
+	return Cursor{s: b.X0, t: b.Y0, s1: b.X1, t1: b.Y1}
 }
 
 // Step advances c through the next Delete, Insert, and Match runs (any of which

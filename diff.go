@@ -17,6 +17,7 @@ package diff
 import (
 	"hash/maphash"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/config"
 	"znkr.io/diff/internal/impl"
 	"znkr.io/diff/internal/rvecs"
@@ -131,7 +132,6 @@ func hunks[T any](x, y []T, rx, ry rvecs.Vec, context int) []Hunk[T] {
 	if len(hs) == 0 {
 		return nil
 	}
-	// Count the edits to preallocate the return values.
 	nedits := 0
 	for _, hunk := range hs {
 		nedits += hunk.Edits
@@ -142,12 +142,12 @@ func hunks[T any](x, y []T, rx, ry rvecs.Vec, context int) []Hunk[T] {
 	ei := 0
 	for hi, hunk := range hs {
 		eStart := ei
-		ei = fillEdits(eout, ei, x, y, rx, ry, hunk.S0, hunk.S1, hunk.T0, hunk.T1)
+		ei = fillEdits(eout, ei, x, y, rx, ry, hunk.Block)
 		hout[hi] = Hunk[T]{
-			PosX:  hunk.S0,
-			EndX:  hunk.S1,
-			PosY:  hunk.T0,
-			EndY:  hunk.T1,
+			PosX:  hunk.X0,
+			EndX:  hunk.X1,
+			PosY:  hunk.Y0,
+			EndY:  hunk.Y1,
 			Edits: eout[eStart:ei:ei],
 		}
 	}
@@ -220,12 +220,12 @@ func edits[T any](x, y []T, rx, ry rvecs.Vec) []Edit[T] {
 		return nil
 	}
 	eout := make([]Edit[T], nedits)
-	fillEdits(eout, 0, x, y, rx, ry, 0, len(x), 0, len(y))
+	fillEdits(eout, 0, x, y, rx, ry, block.Make(0, 0, len(x), len(y)))
 	return eout
 }
 
-func fillEdits[T any](eout []Edit[T], ei int, x, y []T, rx, ry rvecs.Vec, s0, s1, t0, t1 int) int {
-	for c := rvecs.NewCursor(s0, s1, t0, t1); c.Step(rx, ry); {
+func fillEdits[T any](eout []Edit[T], ei int, x, y []T, rx, ry rvecs.Vec, b block.Block) int {
+	for c := rvecs.NewCursor(b); c.Step(rx, ry); {
 		for s := c.S0; s < c.S1; s++ {
 			eout[ei] = Edit[T]{Op: Delete, X: x[s], PosX: s, PosY: -1}
 			ei++

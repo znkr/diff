@@ -14,11 +14,13 @@
 
 package rvecs
 
-// Hunk describes a sequence of consecutive edits.
+import "znkr.io/diff/internal/block"
+
+// Hunk describes a sequence of consecutive edits covering [X0, X1) in x and
+// [Y0, Y1) in y.
 type Hunk struct {
-	S0, S1 int // Start and end of the hunk in x.
-	T0, T1 int // Start and end of the hunk in y.
-	Edits  int // Number of edits in this hunk.
+	block.Block
+	Edits int // Number of edits in this hunk.
 }
 
 // AppendHunks appends the hunks of the result vectors rx and ry with the given
@@ -57,7 +59,10 @@ func AppendHunks(dst []Hunk, rx, ry Vec, context int) []Hunk {
 		// a context, finish the hunk.
 		if s0 >= 0 && (run > 2*context || s == n && t == m) {
 			Δ := min(0, -run+context)
-			dst = append(dst, Hunk{s0, s + Δ, t0, t + Δ, d + Δ})
+			dst = append(dst, Hunk{
+				Block: block.Make(s0, t0, s+Δ, t+Δ),
+				Edits: d + Δ,
+			})
 			s0, t0 = -1, -1
 		}
 	}

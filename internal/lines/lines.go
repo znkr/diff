@@ -19,6 +19,7 @@ package lines
 import (
 	"math/bits"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/mem"
 	"znkr.io/diff/internal/pool"
 )
@@ -33,7 +34,7 @@ type Lines struct {
 	s mem.UnsafeString
 	b []int // line i is s[b[i]:b[i+1]]
 
-	// b[lo:hi+1] are computed. SplitPair doesn't compute the boundaries of the
+	// b[lo:hi+1] are computed. Split doesn't compute the boundaries of the
 	// common prefix and suffix, because splitting them is most of the work for
 	// a large input with few changes. extend computes them when a line is read:
 	// context lines of hunks, lines the indent heuristic compares (a change can
@@ -41,15 +42,11 @@ type Lines struct {
 	lo, hi int
 }
 
-// Split returns the lines of s. The result must only be used while s is not
-// modified. Call [Lines.Release] when the result is no longer needed.
-func Split[T string | []byte](s T) Lines { return split(mem.Of(s), 0, 0, 0, 0) }
-
-// SplitPair returns the lines of x and y and the number of lines in their
-// longest common prefix and suffix. The prefix and suffix don't overlap. The
-// results must only be used while x and y are not modified. Call
-// [Lines.Release] on both results when they are no longer needed.
-func SplitPair[T string | []byte](x, y T) (xl, yl Lines, prefix, suffix int) {
+// Split splits x and y into lines, skipping common prefix and suffix lines and
+// returning the remaining active line blocks appended to dst. The results must
+// only be used while x and y are not modified. Call [Lines.Release] on both
+// results when they are no longer needed.
+func Split[T string | []byte](x, y T, dst []block.Block) (xl, yl Lines, active []block.Block) {
 	xs, ys := mem.Of(x), mem.Of(y)
 
 	// Comparing bytes finds the common prefix and suffix without splitting
@@ -68,26 +65,31 @@ func SplitPair[T string | []byte](x, y T) (xl, yl Lines, prefix, suffix int) {
 			q -= i + 1
 		}
 	}
-	prefix = xs[:p].Count("\n")
-	suffix = countLines(xs[len(xs)-q:])
-	return split(xs, prefix, suffix, p, q), split(ys, prefix, suffix, p, q), prefix, suffix
+	prefixLines := xs[:p].Count("\n")
+	suffixLines := countLines(xs[len(xs)-q:])
+	xl, yl = splitLines(xs, p, q, prefixLines, suffixLines), splitLines(ys, p, q, prefixLines, suffixLines)
+	if b := block.Make(0, 0, xl.Len(), yl.Len()).Trim(prefixLines, suffixLines); !b.Empty() {
+		dst = append(dst, b)
+	}
+	return xl, yl, dst
 }
 
-// split returns the lines of s. The first npre lines end at byte p and the last
-// nsuf lines start q bytes before the end of s. Only the boundaries of the
-// lines between them are computed.
-func split(s mem.UnsafeString, npre, nsuf, p, q int) Lines {
-	mid := s[p : len(s)-q]
-	n := npre + countLines(mid) + nsuf
-	// b[npre] is the start of mid and b[n-nsuf] is its end. lineStarts writes
-	// the boundaries between them, plus one element after the last newline in
-	// mid, so b has one element of slack. That element and a newline at the end
-	// of mid both land at or after b[n-nsuf], which is set after lineStarts.
+// splitLines returns the lines of s. The first prefixLines end at byte
+// prefixBytes and the last suffixLines start suffixBytes before the end of s.
+// Only the boundaries of the lines between them are computed.
+func splitLines(s mem.UnsafeString, prefixBytes, suffixBytes, prefixLines, suffixLines int) Lines {
+	mid := s[prefixBytes : len(s)-suffixBytes]
+	n := prefixLines + countLines(mid) + suffixLines
+	// b[prefixLines] is the start of mid and b[n-suffixLines] is its end.
+	// lineStarts writes the boundaries between them, plus one element after
+	// the last newline in mid, so b has one element of slack. That element and
+	// a newline at the end of mid both land at or after b[n-suffixLines],
+	// which is set after lineStarts.
 	b := pool.Ints.GetUncleared(n + 2)
-	b[npre] = p
-	lineStarts(mid, p, b[npre+1:])
-	b[n-nsuf] = len(s) - q
-	return Lines{s: s, b: b[:n+1], lo: npre, hi: n - nsuf}
+	b[prefixLines] = prefixBytes
+	lineStarts(mid, prefixBytes, b[prefixLines+1:])
+	b[n-suffixLines] = len(s) - suffixBytes
+	return Lines{s: s, b: b[:n+1], lo: prefixLines, hi: n - suffixLines}
 }
 
 // lineStarts stores off plus the offset after each newline in s in starts, and
@@ -166,9 +168,8 @@ func (l *Lines) Line(i int) mem.UnsafeString {
 }
 
 // At returns line i like [Lines.Line], but without computing its boundaries, so
-// that it inlines. Line i must be one whose boundaries are always computed: any
-// line of [Split], or a line between the common prefix and suffix of
-// [SplitPair].
+// that it inlines. Line i must be one whose boundaries are already computed: a
+// line inside an active block of [Split].
 func (l *Lines) At(i int) mem.UnsafeString { return l.s[l.b[i]:l.b[i+1]] }
 
 // Span returns the offsets of the first byte of line i and of the byte after it

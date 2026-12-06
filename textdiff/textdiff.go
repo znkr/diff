@@ -33,6 +33,7 @@ import (
 	"strconv"
 
 	"znkr.io/diff"
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/config"
 	"znkr.io/diff/internal/impl"
 	"znkr.io/diff/internal/indentheuristic"
@@ -107,7 +108,7 @@ func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
 	ei := 0
 	for hi, hunk := range hs {
 		eStart := ei
-		for c := rvecs.NewCursor(hunk.S0, hunk.S1, hunk.T0, hunk.T1); c.Step(rx, ry); {
+		for c := rvecs.NewCursor(hunk.Block); c.Step(rx, ry); {
 			for s := c.S0; s < c.S1; s++ {
 				eout[ei] = Edit[T]{Op: diff.Delete, Line: d.xLine(s), LineNoX: s, LineNoY: -1}
 				ei++
@@ -123,10 +124,10 @@ func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
 			}
 		}
 		hout[hi] = Hunk[T]{
-			LineNoX:    hunk.S0,
-			EndLineNoX: hunk.S1,
-			LineNoY:    hunk.T0,
-			EndLineNoY: hunk.T1,
+			LineNoX:    hunk.X0,
+			EndLineNoX: hunk.X1,
+			LineNoY:    hunk.Y0,
+			EndLineNoY: hunk.Y1,
 			Edits:      eout[eStart:ei:ei],
 		}
 	}
@@ -160,7 +161,7 @@ func edits[T string | []byte](d *lineDiff[T]) []Edit[T] {
 	n, m := rx.Len()-1, ry.Len()-1
 	eout := make([]Edit[T], nedits)
 	ei := 0
-	for c := rvecs.NewCursor(0, n, 0, m); c.Step(rx, ry); {
+	for c := rvecs.NewCursor(block.Make(0, 0, n, m)); c.Step(rx, ry); {
 		for s := c.S0; s < c.S1; s++ {
 			eout[ei] = Edit[T]{Op: diff.Delete, Line: d.xLine(s), LineNoX: s, LineNoY: -1}
 			ei++
@@ -278,9 +279,9 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 	}
 	for _, h := range hs {
 		n += len("@@ - + @@\n")
-		n += rangeLen(h.S0, h.S1) + rangeLen(h.T0, h.T1)
+		n += rangeLen(h.X0, h.X1) + rangeLen(h.Y0, h.Y1)
 		n += len(colors.HunkHeader) + len(colors.Reset)
-		for c := rvecs.NewCursor(h.S0, h.S1, h.T0, h.T1); c.Step(rx, ry); {
+		for c := rvecs.NewCursor(h.Block); c.Step(rx, ry); {
 			if c.S0 < c.S1 {
 				n += len(colors.Delete) + len(colors.Reset) + (c.S1 - c.S0) + xlines.Size(c.S0, c.S1)
 			}
@@ -293,10 +294,10 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 		}
 	}
 	last := hs[len(hs)-1]
-	if xMissingNewline && last.S1 == xlines.Len() {
+	if xMissingNewline && last.X1 == xlines.Len() {
 		n += len(missingNewline)
 	}
-	if yMissingNewline && last.T1 == ylines.Len() {
+	if yMissingNewline && last.Y1 == ylines.Len() {
 		n += len(missingNewline)
 	}
 
@@ -309,13 +310,13 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 	for _, h := range hs {
 		b = append(b, colors.HunkHeader...)
 		b = append(b, "@@ -"...)
-		b = appendRange(b, h.S0, h.S1)
+		b = appendRange(b, h.X0, h.X1)
 		b = append(b, " +"...)
-		b = appendRange(b, h.T0, h.T1)
+		b = appendRange(b, h.Y0, h.Y1)
 		b = append(b, " @@"...)
 		b = append(b, colors.Reset...)
 		b = append(b, '\n')
-		for c := rvecs.NewCursor(h.S0, h.S1, h.T0, h.T1); c.Step(rx, ry); {
+		for c := rvecs.NewCursor(h.Block); c.Step(rx, ry); {
 			if c.S0 < c.S1 {
 				b = append(b, colors.Delete...)
 				for s := c.S0; s < c.S1; s++ {
@@ -527,9 +528,10 @@ type lineDiff[T string | []byte] struct {
 // when it's no longer needed.
 func diffLines[T string | []byte](x, y T, cfg config.Config) lineDiff[T] {
 	d := lineDiff[T]{xin: x, yin: y}
-	var prefix, suffix int
-	d.x, d.y, prefix, suffix = lines.SplitPair(x, y)
-	d.rx, d.ry = impl.DiffLines(&d.x, &d.y, prefix, suffix, cfg)
+	var blkBuf [16]block.Block
+	var active []block.Block
+	d.x, d.y, active = lines.Split(x, y, blkBuf[:0])
+	d.rx, d.ry = impl.DiffLines(&d.x, &d.y, active, cfg)
 	if cfg.IndentHeuristic {
 		indentheuristic.Apply(&d.x, &d.y, d.rx, d.ry)
 	}
