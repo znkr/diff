@@ -16,7 +16,6 @@ package diff
 
 import (
 	"hash/maphash"
-	"slices"
 
 	"znkr.io/diff/internal/config"
 	"znkr.io/diff/internal/impl"
@@ -138,48 +137,19 @@ func hunks[T any](x, y []T, rx, ry rvecs.Vec, context int) []Hunk[T] {
 		nedits += hunk.Edits
 	}
 
-	eout := make([]Edit[T], 0, nedits)
-	hout := make([]Hunk[T], 0, len(hs))
-	for _, hunk := range hs {
-		for s, t := hunk.S0, hunk.T0; s < hunk.S1 || t < hunk.T1; {
-			for e := min(rx.NextClear(s), hunk.S1); s < e; {
-				eout = append(eout, Edit[T]{
-					Op:   Delete,
-					X:    x[s],
-					PosX: s,
-					PosY: -1,
-				})
-				s++
-			}
-			for e := min(ry.NextClear(t), hunk.T1); t < e; {
-				eout = append(eout, Edit[T]{
-					Op:   Insert,
-					Y:    y[t],
-					PosX: -1,
-					PosY: t,
-				})
-				t++
-			}
-			for e := s + min(min(rx.NextSet(s), hunk.S1)-s, min(ry.NextSet(t), hunk.T1)-t); s < e; {
-				eout = append(eout, Edit[T]{
-					Op:   Match,
-					X:    x[s],
-					Y:    y[t],
-					PosX: s,
-					PosY: t,
-				})
-				s++
-				t++
-			}
-		}
-		hout = append(hout, Hunk[T]{
+	eout := make([]Edit[T], nedits)
+	hout := make([]Hunk[T], len(hs))
+	ei := 0
+	for hi, hunk := range hs {
+		eStart := ei
+		ei = fillEdits(eout, ei, x, y, rx, ry, hunk.S0, hunk.S1, hunk.T0, hunk.T1)
+		hout[hi] = Hunk[T]{
 			PosX:  hunk.S0,
 			EndX:  hunk.S1,
 			PosY:  hunk.T0,
 			EndY:  hunk.T1,
-			Edits: slices.Clip(eout),
-		})
-		eout = eout[len(eout):]
+			Edits: eout[eStart:ei:ei],
+		}
 	}
 	return hout
 }
@@ -245,60 +215,30 @@ func EditsHash[T any](x, y []T, h maphash.Hasher[T], opts ...Option) []Edit[T] {
 }
 
 func edits[T any](x, y []T, rx, ry rvecs.Vec) []Edit[T] {
-	// Compute the number of edits, this is relatively cheap and allows us to
-	// preallocate the return value.
-	n, m := rx.Len()-1, ry.Len()-1
-	var nedits int
-	for s, t := 0, 0; s < n || t < m; {
-		for e := min(rx.NextClear(s), n); s < e; {
-			nedits++
-			s++
-		}
-		for e := min(ry.NextClear(t), m); t < e; {
-			nedits++
-			t++
-		}
-		for e := s + min(min(rx.NextSet(s), n)-s, min(ry.NextSet(t), m)-t); s < e; {
-			nedits++
-			s++
-			t++
-		}
-	}
+	nedits := rvecs.EditsLen(rx, ry)
 	if nedits == 0 {
 		return nil
 	}
+	eout := make([]Edit[T], nedits)
+	fillEdits(eout, 0, x, y, rx, ry, 0, len(x), 0, len(y))
+	return eout
+}
 
-	eout := make([]Edit[T], 0, nedits)
-	for s, t := 0, 0; s < n || t < m; {
-		for e := min(rx.NextClear(s), n); s < e; {
-			eout = append(eout, Edit[T]{
-				Op:   Delete,
-				X:    x[s],
-				PosX: s,
-				PosY: -1,
-			})
-			s++
+func fillEdits[T any](eout []Edit[T], ei int, x, y []T, rx, ry rvecs.Vec, s0, s1, t0, t1 int) int {
+	for c := rvecs.NewCursor(s0, s1, t0, t1); c.Step(rx, ry); {
+		for s := c.S0; s < c.S1; s++ {
+			eout[ei] = Edit[T]{Op: Delete, X: x[s], PosX: s, PosY: -1}
+			ei++
 		}
-		for e := min(ry.NextClear(t), m); t < e; {
-			eout = append(eout, Edit[T]{
-				Op:   Insert,
-				Y:    y[t],
-				PosX: -1,
-				PosY: t,
-			})
-			t++
+		for t := c.T0; t < c.T1; t++ {
+			eout[ei] = Edit[T]{Op: Insert, Y: y[t], PosX: -1, PosY: t}
+			ei++
 		}
-		for e := s + min(min(rx.NextSet(s), n)-s, min(ry.NextSet(t), m)-t); s < e; {
-			eout = append(eout, Edit[T]{
-				Op:   Match,
-				X:    x[s],
-				Y:    y[t],
-				PosX: s,
-				PosY: t,
-			})
-			s++
-			t++
+		for k := range c.MK {
+			s, t := c.MS+k, c.MT+k
+			eout[ei] = Edit[T]{Op: Match, X: x[s], Y: y[t], PosX: s, PosY: t}
+			ei++
 		}
 	}
-	return eout
+	return ei
 }

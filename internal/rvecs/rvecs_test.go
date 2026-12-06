@@ -230,3 +230,41 @@ func fromBools(r []bool) Vec {
 	}
 	return v
 }
+
+// testEdits returns result vectors for x = [D, M, M, D, M] and
+// y = [M, I, M, I, I, M].
+func testEdits() (rx, ry Vec) {
+	rx, ry = Make(5, 6)
+	rx.Set(0)
+	rx.Set(3)
+	ry.Set(1)
+	ry.Set(3)
+	ry.Set(4)
+	return rx, ry
+}
+
+func TestEditsLen(t *testing.T) {
+	rx, ry := testEdits()
+	defer Release(rx, ry)
+	if got, want := EditsLen(rx, ry), 2+3+3; got != want {
+		t.Errorf("EditsLen = %d, want %d", got, want)
+	}
+}
+
+func TestCursor(t *testing.T) {
+	rx, ry := testEdits()
+	defer Release(rx, ry)
+	type step struct{ S0, S1, T0, T1, MS, MT, MK int }
+	want := []step{
+		{S0: 0, S1: 1, T0: 0, T1: 0, MS: 1, MT: 0, MK: 1},
+		{S0: 2, S1: 2, T0: 1, T1: 2, MS: 2, MT: 2, MK: 1},
+		{S0: 3, S1: 4, T0: 3, T1: 5, MS: 4, MT: 5, MK: 1},
+	}
+	var got []step
+	for c := NewCursor(0, 5, 0, 6); c.Step(rx, ry); {
+		got = append(got, step{c.S0, c.S1, c.T0, c.T1, c.MS, c.MT, c.MK})
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("steps = %+v, want %+v", got, want)
+	}
+}
