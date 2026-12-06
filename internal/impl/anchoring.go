@@ -46,8 +46,6 @@
 package impl
 
 import (
-	"slices"
-
 	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/pool"
 )
@@ -65,134 +63,49 @@ var blockPool pool.Slice[block.Block]
 // Princeton TR #170 (January 1975), available at
 // https://research.swtch.com/tgs170.pdf.
 func splitAtAnchors(x, y []int, b block.Block, nanchors int, counts []byte) []block.Block {
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-	if nanchors == 0 {
-		for smax > smin && tmax > tmin && x[smax-1] == y[tmax-1] {
-			smax--
-			tmax--
-		}
-		out := blockPool.GetUncleared(1)[:0]
-		if smin < smax || tmin < tmax {
-			out = append(out, block.Make(smin, tmin, smax, tmax))
-		}
+	for b.X1 > b.X0 && b.Y1 > b.Y0 && x[b.X1-1] == y[b.Y1-1] {
+		b.X1--
+		b.Y1--
+	}
+	if b.X0 == b.X1 && b.Y0 == b.Y1 {
+		return blockPool.GetUncleared(1)[:0]
+	}
+	if nanchors == 0 || b.X0 == b.X1 || b.Y0 == b.Y1 {
+		out := blockPool.GetUncleared(1)
+		out[0] = b
 		return out
 	}
 
-	scratch := pool.Ints.GetUncleared(5*nanchors + len(counts))
+	scratch := pool.Ints.GetUncleared(2*nanchors + len(counts))
 	defer pool.Ints.Put(scratch)
 	buf := scratch
-	var xi, yi, inv, T, L, idx []int
-	xi, buf = buf[:0:nanchors], buf[nanchors:]
-	yi, buf = buf[:0:nanchors], buf[nanchors:]
-	inv, buf = buf[:0:nanchors], buf[nanchors:]
-	T, buf = buf[:0:nanchors], buf[nanchors:]
-	L, buf = buf[:nanchors], buf[nanchors:]
-	// idx maps an anchor's ID to its index in yi. IDs are dense, so a slice
-	// works.
+	var px, py, idx []int
+	px, buf = buf[:0:nanchors], buf[nanchors:]
+	py, buf = buf[:0:nanchors], buf[nanchors:]
+	// idx maps an anchor's ID to its index in y[b.Y0:b.Y1]. Because idx is
+	// uncleared, candidate indices are verified with bounds + y[ay] == e.
 	idx = buf[:len(counts)]
 
-	// Gather the indices of anchors in x and y:
-	//	xi[i] = increasing indexes of anchors in x with a match in y.
-	//	yi[i] = increasing indexes of anchors in y.
-	//	inv[i] = index j such that x[xi[i]] = y[yi[j]].
-	// The match of an anchor in x[smin:smax] can be outside y[tmin:tmax], so
-	// idx holds -1 for those anchors unless y[tmin:tmax] has their match.
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
+	for j, e := range y[tmin:tmax] {
+		if counts[e] == countAnchor {
+			idx[e] = tmin + j
+		}
+	}
 	for i, e := range x[smin:smax] {
 		if counts[e] == countAnchor {
-			idx[e] = -1
-			xi = append(xi, smin+i)
+			if ay := idx[e]; ay >= tmin && ay < tmax && y[ay] == e {
+				px = append(px, smin+i)
+				py = append(py, ay)
+			}
 		}
 	}
-	for i, e := range y[tmin:tmax] {
-		if counts[e] == countAnchor {
-			idx[e] = len(yi)
-			yi = append(yi, tmin+i)
-		}
-	}
-	n := 0
-	for _, s := range xi {
-		if j := idx[x[s]]; j >= 0 {
-			xi[n] = s
-			inv = append(inv, j)
-			n++
-		}
-	}
-	xi = xi[:n]
 
-	// Apply Algorithm A from Szymanski's paper: A = inv and B = [0, len(yi)).
-	// Extend each selected anchor into a maximal matching block and collect the
-	// active blocks in between.
-	sel := szymanskiLIS(inv, T, L[:n])
-	out := blockPool.GetUncleared(len(sel) + 1)[:0]
-	cx, cy := smin, tmin
-	for _, i := range sel {
-		ax, ay := xi[i], yi[inv[i]]
-		if ax < cx || ay < cy {
-			continue
-		}
-		m := extendAnchor(x, y, cx, cy, ax, ay, smax, tmax)
-		if cx < m.X0 || cy < m.Y0 {
-			out = append(out, block.Make(cx, cy, m.X0, m.Y0))
-		}
-		cx, cy = m.X1, m.Y1
-		if cx >= smax && cy >= tmax {
-			return out
-		}
+	matched := blockPool.GetUncleared(len(px) + 1)[:0]
+	for m := range b.Chain(x, y, px, py) {
+		matched = append(matched, m)
 	}
-	for smax > cx && tmax > cy && x[smax-1] == y[tmax-1] {
-		smax--
-		tmax--
-	}
-	if cx < smax || cy < tmax {
-		out = append(out, block.Make(cx, cy, smax, tmax))
-	}
-	return out
-}
-
-// szymanskiLIS computes the longest strictly increasing subsequence of vals
-// using scratch slices tScratch (cap >= len(vals)) and lScratch (len == len(vals)),
-// returning the selected indices of vals in increasing order stored in tScratch[:k].
-func szymanskiLIS(vals, tScratch, lScratch []int) []int {
-	t := tScratch[:0]
-	for i, v := range vals {
-		if len(t) == 0 || v > t[len(t)-1] {
-			t = append(t, v)
-			lScratch[i] = len(t)
-		} else {
-			k, _ := slices.BinarySearch(t, v)
-			t[k] = v
-			lScratch[i] = k + 1
-		}
-	}
-	k := len(t)
-	// Taking the last i with lScratch[i] == rem for each rem gives a strictly
-	// increasing value sequence: an earlier i' with lScratch[i'] == rem-1 and
-	// vals[i'] >= vals[i] would have extended to length >= rem at i.
-	rem := k
-	for i := len(vals) - 1; i >= 0 && rem > 0; i-- {
-		if lScratch[i] == rem {
-			rem--
-			t[rem] = i
-		}
-	}
-	return t
-}
-
-// extendAnchor expands the anchor match (ax, ay) backward (stopping at minX,
-// minY) and forward (stopping at maxX, maxY) across matching elements of x and
-// y, returning the resulting matched block.
-func extendAnchor(x, y []int, minX, minY, ax, ay, maxX, maxY int) block.Block {
-	x0, y0 := ax, ay
-	for x0 > minX && y0 > minY && x[x0-1] == y[y0-1] {
-		x0--
-		y0--
-	}
-	x1, y1 := ax+1, ay+1
-	for x1 < maxX && y1 < maxY && x[x1] == y[y1] {
-		x1++
-		y1++
-	}
-	return block.Make(x0, y0, x1, y1)
+	return b.Invert(matched)
 }
 
 // maxBlockDiag returns the maximum (X1-X0)+(Y1-Y0) across bs so the Myers

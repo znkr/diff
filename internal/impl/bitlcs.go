@@ -135,7 +135,7 @@ func shouldBailWu(q, delta int, b block.Block, fwdBandT, bwdBandT int) bool {
 // singletons tagged in idMap.
 func bitLCSAnchorBound(x, y []int, idMap []uint32, maxAnchors int) int {
 	capN := min(len(y), max(maxAnchors*2, 64))
-	scratch := pool.Ints.GetUncleared(4 * capN)
+	scratch := pool.Ints.GetUncleared(2 * capN)
 	defer pool.Ints.Put(scratch)
 	px := scratch[0:0:capN]
 	py := scratch[capN : capN : 2*capN]
@@ -148,17 +148,9 @@ func bitLCSAnchorBound(x, y []int, idMap []uint32, maxAnchors int) int {
 			py = append(py, j)
 		}
 	}
-	sel := szymanskiLIS(px, scratch[2*capN:2*capN:3*capN], scratch[3*capN:3*capN+len(px)])
 	lcs := 0
-	cx, cy := 0, 0
-	for _, idx := range sel {
-		ax, ay := px[idx], py[idx]
-		if ax < cx || ay < cy {
-			continue
-		}
-		m := extendAnchor(x, y, cx, cy, ax, ay, len(x), len(y))
+	for m := range block.Make(0, 0, len(y), len(x)).Chain(y, x, py, px) {
 		lcs += m.X1 - m.X0
-		cx, cy = m.X1, m.Y1
 	}
 	return lcs
 }
