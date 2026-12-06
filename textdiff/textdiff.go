@@ -92,7 +92,7 @@ func Hunks[T string | []byte](x, y T, opts ...Option) []Hunk[T] {
 func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
 	rx, ry := d.rx, d.ry
 	var buf [16]rvecs.Hunk
-	hs := rvecs.AppendHunks(buf[:0], rx, ry, cfg)
+	hs := rvecs.AppendHunks(buf[:0], rx, ry, cfg.Context)
 	if len(hs) == 0 {
 		return nil
 	}
@@ -303,7 +303,7 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 	yMissingNewline := len(y) > 0 && y[len(y)-1] != '\n'
 
 	var hbuf [16]rvecs.Hunk
-	hs := rvecs.AppendHunks(hbuf[:0], rx, ry, cfg)
+	hs := rvecs.AppendHunks(hbuf[:0], rx, ry, cfg.Context)
 	if len(hs) == 0 {
 		return dst, nil
 	}

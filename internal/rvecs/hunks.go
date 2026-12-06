@@ -14,10 +14,6 @@
 
 package rvecs
 
-import (
-	"znkr.io/diff/internal/config"
-)
-
 // Hunk describes a sequence of consecutive edits.
 type Hunk struct {
 	S0, S1 int // Start and end of the hunk in x.
@@ -25,10 +21,9 @@ type Hunk struct {
 	Edits  int // Number of edits in this hunk.
 }
 
-// AppendHunks appends the hunks of the result vectors rx and ry to dst and
-// returns the result.
-func AppendHunks(dst []Hunk, rx, ry Vec, cfg config.Config) []Hunk {
-	context := cfg.Context
+// AppendHunks appends the hunks of the result vectors rx and ry with the given
+// number of context matches to dst and returns the result.
+func AppendHunks(dst []Hunk, rx, ry Vec, context int) []Hunk {
 	s, t := 0, 0     // current index into x, y
 	s0, t0 := -1, -1 // start of the current hunk
 	d := 0           // number of edits in the current hunk
