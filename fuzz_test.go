@@ -142,22 +142,19 @@ func FuzzDiffAPIs(f *testing.F) {
 			t.Fatalf("Minimal Edits (%d) != Minimal Hunks (%d)", dMinE, dMinH)
 		}
 
-		for _, modeOpt := range [][]diff.Option{nil, {diff.Fast()}} {
-			dE := verifyEdits(t, x, y, 0, 0, diff.Edits(x, y, modeOpt...))
-			hOpts := append(slices.Clone(modeOpt), diff.Context(ctx))
-			dH := verifyHunks(t, x, y, diff.Hunks(x, y, hOpts...), ctx)
-			if dE != dH {
-				t.Fatalf("Edits (%d) != Hunks (%d)", dE, dH)
-			}
-			if dE < dMinE {
-				t.Fatalf("heuristic edits (%d) < Minimal (%d)", dE, dMinE)
-			}
+		dE := verifyEdits(t, x, y, 0, 0, diff.Edits(x, y))
+		dH := verifyHunks(t, x, y, diff.Hunks(x, y, diff.Context(ctx)), ctx)
+		if dE != dH {
+			t.Fatalf("Edits (%d) != Hunks (%d)", dE, dH)
+		}
+		if dE < dMinE {
+			t.Fatalf("heuristic edits (%d) < Minimal (%d)", dE, dMinE)
+		}
 
-			dEH := verifyEdits(t, x, y, 0, 0, diff.EditsHash(x, y, byteHasher{}, modeOpt...))
-			dHH := verifyHunks(t, x, y, diff.HunksHash(x, y, byteHasher{}, hOpts...), ctx)
-			if dEH != dHH || dEH < dMinE {
-				t.Fatalf("Hash mismatch: dEH=%d dHH=%d min=%d", dEH, dHH, dMinE)
-			}
+		dEH := verifyEdits(t, x, y, 0, 0, diff.EditsHash(x, y, byteHasher{}))
+		dHH := verifyHunks(t, x, y, diff.HunksHash(x, y, byteHasher{}, diff.Context(ctx)), ctx)
+		if dEH != dHH || dEH < dMinE {
+			t.Fatalf("Hash mismatch: dEH=%d dHH=%d min=%d", dEH, dHH, dMinE)
 		}
 
 		dEF := verifyEdits(t, x, y, 0, 0, diff.EditsFunc(x, y, eq))

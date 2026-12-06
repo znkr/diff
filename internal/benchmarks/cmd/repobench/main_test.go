@@ -53,7 +53,7 @@ func TestSelectVariants(t *testing.T) {
 	if err != nil {
 		t.Fatalf("all selectVariants failed: %v", err)
 	}
-	for _, want := range []string{"znkr", "znkr-indent", "znkr-fast", "go-internal", "diffmatchpatch", "godebug", "mb0", "udiff", "znkr-minimal"} {
+	for _, want := range []string{"znkr", "znkr-indent", "go-internal", "diffmatchpatch", "godebug", "mb0", "udiff", "znkr-minimal"} {
 		if !slices.Contains(variantNames(all), want) {
 			t.Errorf("all variants %v missing %q", variantNames(all), want)
 		}

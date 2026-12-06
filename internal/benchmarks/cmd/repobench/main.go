@@ -44,9 +44,9 @@
 //   - default (or empty): znkr, znkr-indent, go-internal, udiff, znkr-minimal,
 //     plus imara-hist, imara-hist-indent, xdiff-hist, and xdiff-hist-indent
 //     when built with -tags ffi.
-//   - all: every registered variant, adding znkr-fast, diffmatchpatch, godebug,
-//     and mb0 (inputs up to 64 KiB), and (with -tags ffi) imara-myers,
-//     imara-minimal, similar, similar-patience, xdiff-myers, xdiff-minimal, and
+//   - all: every registered variant, adding diffmatchpatch, godebug, and mb0
+//     (inputs up to 64 KiB), and (with -tags ffi) imara-myers, imara-minimal,
+//     similar, similar-patience, xdiff-myers, xdiff-minimal, and
 //     xdiff-patience.
 //   - comma-separated names: only the named variants in the given order.
 //
@@ -215,12 +215,6 @@ func allVariants(prefix string) []benchVariant {
 			isDefault: true,
 			isZnkr:    true,
 			run:       benchmarks.BenchmarkZnkr(textdiff.IndentHeuristic()),
-		},
-		{
-			name:     prefix + "znkr-fast",
-			baseName: "znkr-fast",
-			isZnkr:   true,
-			run:      benchmarks.BenchmarkZnkr(diff.Fast()),
 		},
 	}
 	for _, impl := range benchmarks.Impls {

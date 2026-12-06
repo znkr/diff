@@ -94,11 +94,23 @@ func TestFromOptions(t *testing.T) {
 				IndentHeuristic: true,
 			},
 		},
+		{
+			name: "fast-aliases-default",
+			opts: []config.Option{
+				diff.Minimal(),
+				diff.Fast(),
+			},
+			want: config.Config{
+				Context:         config.Default.Context,
+				Mode:            config.ModeDefault,
+				IndentHeuristic: config.Default.IndentHeuristic,
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := config.FromOptions(tt.opts, config.Context|config.Minimal|config.IndentHeuristic)
+			got := config.FromOptions(tt.opts, config.Context|config.Minimal|config.Fast|config.IndentHeuristic)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("FromOptions(...) result are different [-want,+got]:\n%s", diff)
 			}

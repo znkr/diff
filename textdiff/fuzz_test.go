@@ -179,11 +179,8 @@ func checkTextdiffAll(t *testing.T, x, y string, flags uint8) {
 	ctx := int(flags & 7)
 	var baseOpts []textdiff.Option
 	baseOpts = append(baseOpts, diff.Context(ctx))
-	switch (flags >> 3) % 3 {
-	case 1:
+	if flags&8 != 0 {
 		baseOpts = append(baseOpts, diff.Minimal())
-	case 2:
-		baseOpts = append(baseOpts, diff.Fast())
 	}
 	hasHdr := flags&32 != 0
 
@@ -211,11 +208,8 @@ func checkTextdiffAll(t *testing.T, x, y string, flags uint8) {
 
 	// 2. Verify Edits reconstructs x and y exactly.
 	var editOpts []textdiff.Option
-	switch (flags >> 3) % 3 {
-	case 1:
+	if flags&8 != 0 {
 		editOpts = append(editOpts, diff.Minimal())
-	case 2:
-		editOpts = append(editOpts, diff.Fast())
 	}
 	if flags&64 != 0 {
 		editOpts = append(editOpts, textdiff.IndentHeuristic())
@@ -462,7 +456,7 @@ func confirmTextdiffSlower(cand, ref func(), ratio float64, minDelta time.Durati
 }
 
 // FuzzTextdiffPerfRegressions hunts for end-to-end performance regressions in
-// textdiff.Hunks and textdiff.Unified across Fast, Default, Minimal, and IndentHeuristic.
+// textdiff.Hunks and textdiff.Unified across Default, Minimal, and IndentHeuristic.
 func FuzzTextdiffPerfRegressions(f *testing.F) {
 	f.Add([]byte{0, 150, 40, 1, 120, 0, 0, 150, 40}, uint8(2))
 	f.Add([]byte{2, 200, 16, 3, 80, 4}, uint8(3))
@@ -557,46 +551,30 @@ func FuzzTextdiffPerfRegressions(f *testing.F) {
 		}
 
 		x, y := xb.String(), yb.String()
-		var defOpts, fastOpts, minOpts []textdiff.Option
+		var defOpts, minOpts []textdiff.Option
 		if flags&2 != 0 {
 			defOpts = append(defOpts, textdiff.IndentHeuristic())
-			fastOpts = append(fastOpts, textdiff.IndentHeuristic())
 			minOpts = append(minOpts, textdiff.IndentHeuristic())
 		}
-		fastOpts = append(fastOpts, diff.Fast())
 		minOpts = append(minOpts, diff.Minimal())
 
 		useHunks := flags&1 == 0
 		if !textdiffPerfCheckEnabled() {
 			if useHunks {
 				_ = textdiff.Hunks(x, y, defOpts...)
-				_ = textdiff.Hunks(x, y, fastOpts...)
 			} else {
 				_ = textdiff.Unified(x, y, defOpts...)
-				_ = textdiff.Unified(x, y, fastOpts...)
 			}
 			return
 		}
 
-		var runDef, runFast, runMin func()
+		var runDef, runMin func()
 		if useHunks {
 			runDef = func() { _ = textdiff.Hunks(x, y, defOpts...) }
-			runFast = func() { _ = textdiff.Hunks(x, y, fastOpts...) }
 			runMin = func() { _ = textdiff.Hunks(x, y, minOpts...) }
 		} else {
 			runDef = func() { _ = textdiff.Unified(x, y, defOpts...) }
-			runFast = func() { _ = textdiff.Unified(x, y, fastOpts...) }
 			runMin = func() { _ = textdiff.Unified(x, y, minOpts...) }
-		}
-
-		if os.Getenv("DIFF_FUZZ_SKIP_FAST_REGR") != "1" {
-			if cMed, rMed, bad := confirmTextdiffSlower(runFast, runDef, 1.50, 80*time.Microsecond); bad {
-				apiName := "Unified"
-				if useHunks {
-					apiName = "Hunks"
-				}
-				t.Fatalf("textdiff.%s Fast slower than Default: fast=%v vs default=%v (bytes %d,%d)", apiName, cMed, rMed, len(x), len(y))
-			}
 		}
 
 		if len(x)+len(y) <= 80_000 {

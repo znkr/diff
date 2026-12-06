@@ -188,7 +188,6 @@ func FuzzSolverCascade(f *testing.F) {
 		modes := []config.Config{
 			{Mode: config.ModeDefault},
 			{Mode: config.ModeDefault, ForceAnchoringHeuristic: true},
-			{Mode: config.ModeFast},
 		}
 		// Run ModeMinimal when small enough to keep fuzz throughput high.
 		runMinimal := uint64(len(x))*uint64(len(y)) <= 4_000_000
@@ -231,7 +230,7 @@ func FuzzSolverCascade(f *testing.F) {
 			}
 		}
 
-		// Also exercise []string fast paths (equalContig64, matchStrings, commonStringPrefix/Suffix) on compact inputs.
+		// Also exercise []string fast paths (matchStrings) on compact inputs.
 		if len(x)+len(y) <= 3000 {
 			xs := make([]string, len(x))
 			ys := make([]string, len(y))
@@ -309,8 +308,8 @@ func confirmSolverSlower(cand, ref func(), ratio float64, minDelta time.Duration
 }
 
 // FuzzSolverPerfRegressions uses a two-stage 9-round ABBA timing oracle to hunt
-// for algorithmic performance inversions across modes (Fast slower than Default,
-// Default slower than Minimal) and superlinear solver cliffs.
+// for algorithmic performance inversions (Default slower than Minimal) and
+// superlinear solver cliffs.
 func FuzzSolverPerfRegressions(f *testing.F) {
 	f.Add([]byte{0, 120, 40, 1, 200, 1, 0, 120, 40}, uint8(0))
 	f.Add([]byte{3, 180, 12, 4, 80, 3}, uint8(1))
@@ -443,9 +442,6 @@ func FuzzSolverPerfRegressions(f *testing.F) {
 			rxD, ryD := Diff(xs, ys, config.Config{Mode: config.ModeDefault})
 			verifyValidRvecs(t, "Default[string]", xs, ys, rxD, ryD)
 			rvecs.Release(rxD, ryD)
-			rxF, ryF := Diff(xs, ys, config.Config{Mode: config.ModeFast})
-			verifyValidRvecs(t, "Fast[string]", xs, ys, rxF, ryF)
-			rvecs.Release(rxF, ryF)
 
 			if !implPerfCheckEnabled() {
 				return
@@ -453,15 +449,6 @@ func FuzzSolverPerfRegressions(f *testing.F) {
 			runDef := func() {
 				rx, ry := Diff(xs, ys, config.Config{Mode: config.ModeDefault})
 				rvecs.Release(rx, ry)
-			}
-			runFast := func() {
-				rx, ry := Diff(xs, ys, config.Config{Mode: config.ModeFast})
-				rvecs.Release(rx, ry)
-			}
-			if os.Getenv("DIFF_FUZZ_SKIP_FAST_REGR") != "1" {
-				if cMed, rMed, bad := confirmSolverSlower(runFast, runDef, 1.50, 80*time.Microsecond); bad {
-					t.Fatalf("Diff[string] ModeFast slower than ModeDefault: fast=%v vs default=%v (len %d,%d)", cMed, rMed, len(xs), len(ys))
-				}
 			}
 			minDelta := 150 * time.Microsecond
 			if implFuzzing() {
@@ -486,9 +473,6 @@ func FuzzSolverPerfRegressions(f *testing.F) {
 		rxD, ryD := Diff(x, y, config.Config{Mode: config.ModeDefault})
 		verifyValidRvecs(t, "Default[int]", x, y, rxD, ryD)
 		rvecs.Release(rxD, ryD)
-		rxF, ryF := Diff(x, y, config.Config{Mode: config.ModeFast})
-		verifyValidRvecs(t, "Fast[int]", x, y, rxF, ryF)
-		rvecs.Release(rxF, ryF)
 
 		if !implPerfCheckEnabled() {
 			return
@@ -496,15 +480,6 @@ func FuzzSolverPerfRegressions(f *testing.F) {
 		runDef := func() {
 			rx, ry := Diff(x, y, config.Config{Mode: config.ModeDefault})
 			rvecs.Release(rx, ry)
-		}
-		runFast := func() {
-			rx, ry := Diff(x, y, config.Config{Mode: config.ModeFast})
-			rvecs.Release(rx, ry)
-		}
-		if os.Getenv("DIFF_FUZZ_SKIP_FAST_REGR") != "1" {
-			if cMed, rMed, bad := confirmSolverSlower(runFast, runDef, 1.50, 80*time.Microsecond); bad {
-				t.Fatalf("Diff[int] ModeFast slower than ModeDefault: fast=%v vs default=%v (len %d,%d)", cMed, rMed, len(x), len(y))
-			}
 		}
 		minDelta := 150 * time.Microsecond
 		if implFuzzing() {

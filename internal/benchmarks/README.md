@@ -68,10 +68,10 @@ comma-separated list):
 - **Default:** `znkr`, `znkr-indent`, `go-internal`, `udiff`, `znkr-minimal`,
   plus `imara-hist`, `imara-hist-indent`, `xdiff-hist`, `xdiff-hist-indent`
   with `-tags ffi`.
-- **Additional (`-variants all` or named):** `znkr-fast`, `diffmatchpatch`,
-  `godebug`, and `mb0` (capped at 64 KiB inputs), plus `imara-myers`,
-  `imara-minimal`, `similar`, `similar-patience`, `xdiff-myers`,
-  `xdiff-minimal`, `xdiff-patience` with `-tags ffi`.
+- **Additional (`-variants all` or named):** `diffmatchpatch`, `godebug`, and
+  `mb0` (capped at 64 KiB inputs), plus `imara-myers`, `imara-minimal`,
+  `similar`, `similar-patience`, `xdiff-myers`, `xdiff-minimal`,
+  `xdiff-patience` with `-tags ffi`.
 
 ## Methodology Parity
 

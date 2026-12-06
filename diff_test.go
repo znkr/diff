@@ -502,7 +502,7 @@ func TestHashMatchesComparable(t *testing.T) {
 	h := maphash.ComparableHasher[int]{}
 	for range 2000 {
 		x, y := gen(), gen()
-		for _, opts := range [][]Option{nil, {Minimal()}, {Fast()}} {
+		for _, opts := range [][]Option{nil, {Minimal()}} {
 			// cmp.Diff is slow, so it only runs to report a difference.
 			if want, got := Hunks(x, y, opts...), HunksHash(x, y, h, opts...); !reflect.DeepEqual(want, got) {
 				t.Fatalf("HunksHash(%v, %v) differs from Hunks [-Hunks, +HunksHash]:\n%s", x, y, cmp.Diff(want, got))
@@ -557,7 +557,7 @@ func TestHashCustom(t *testing.T) {
 	for range 1000 {
 		x, y := gen(), gen()
 		for _, h := range []foldHasher{{}, {collide: true}} {
-			for _, opts := range [][]Option{nil, {Minimal()}, {Fast()}} {
+			for _, opts := range [][]Option{nil, {Minimal()}} {
 				want := pos(Edits(lower(x), lower(y), opts...))
 				got := EditsHash(x, y, h, opts...)
 				// cmp.Diff is slow, so it only runs to report a difference.
@@ -572,6 +572,40 @@ func TestHashCustom(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestFastDeprecated(t *testing.T) {
+	x := strings.Split("ABCABBA", "")
+	y := strings.Split("CBABAC", "")
+	h := maphash.ComparableHasher[string]{}
+
+	for _, opts := range [][]Option{{Fast()}, {Minimal(), Fast()}} {
+		if d := cmp.Diff(Hunks(x, y), Hunks(x, y, opts...)); d != "" {
+			t.Errorf("Hunks with Fast() differs from default [-want, +got]:\n%s", d)
+		}
+		if d := cmp.Diff(HunksHash(x, y, h), HunksHash(x, y, h, opts...)); d != "" {
+			t.Errorf("HunksHash with Fast() differs from default [-want, +got]:\n%s", d)
+		}
+		if d := cmp.Diff(Edits(x, y), Edits(x, y, opts...)); d != "" {
+			t.Errorf("Edits with Fast() differs from default [-want, +got]:\n%s", d)
+		}
+		if d := cmp.Diff(EditsHash(x, y, h), EditsHash(x, y, h, opts...)); d != "" {
+			t.Errorf("EditsHash with Fast() differs from default [-want, +got]:\n%s", d)
+		}
+	}
+
+	mustPanic := func(name string, fn func()) {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Errorf("%s with Fast() did not panic", name)
+			}
+		}()
+		fn()
+	}
+	eq := func(a, b string) bool { return a == b }
+	mustPanic("HunksFunc", func() { HunksFunc(x, y, eq, Fast()) })
+	mustPanic("EditsFunc", func() { EditsFunc(x, y, eq, Fast()) })
 }
 
 type spec struct {

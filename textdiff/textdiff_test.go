@@ -1300,15 +1300,6 @@ func parseTests(t testing.TB) []test {
 							t.Fatalf("invalid value for force-anchoring-heuristic: %q", v)
 						}
 						name = append(name, k)
-					case "fast":
-						switch v {
-						case "true":
-							st.opts = append(st.opts, diff.Fast())
-						case "false":
-							// do nothing
-						default:
-							t.Fatalf("invalid value for fast: %q", v)
-						}
 					case "context":
 						n, err := strconv.ParseInt(v, 10, 64)
 						if err != nil {
@@ -1335,4 +1326,32 @@ func parseTests(t testing.TB) []test {
 		tests = append(tests, test)
 	}
 	return tests
+}
+
+func TestFastDeprecated(t *testing.T) {
+	const x = "A\nB\nC\nA\nB\nB\nA\n"
+	const y = "C\nB\nA\nB\nA\nC\n"
+	wantUnified := Unified(x, y, IndentHeuristic())
+	wantHunks := Hunks(x, y, IndentHeuristic())
+	wantEdits := Edits(x, y, IndentHeuristic())
+
+	for _, extra := range [][]Option{{diff.Fast()}, {diff.Minimal(), diff.Fast()}} {
+		opts := append([]Option{IndentHeuristic()}, extra...)
+		if got := Unified(x, y, opts...); got != wantUnified {
+			t.Errorf("Unified with Fast() = %q, want %q", got, wantUnified)
+		}
+		if got := string(AppendUnified(nil, x, y, opts...)); got != wantUnified {
+			t.Errorf("AppendUnified with Fast() = %q, want %q", got, wantUnified)
+		}
+		var buf bytes.Buffer
+		if err := WriteUnified(&buf, x, y, opts...); err != nil || buf.String() != wantUnified {
+			t.Errorf("WriteUnified with Fast() = (%q, %v), want (%q, nil)", buf.String(), err, wantUnified)
+		}
+		if d := cmp.Diff(wantHunks, Hunks(x, y, opts...)); d != "" {
+			t.Errorf("Hunks with Fast() differs [-want, +got]:\n%s", d)
+		}
+		if d := cmp.Diff(wantEdits, Edits(x, y, opts...)); d != "" {
+			t.Errorf("Edits with Fast() differs [-want, +got]:\n%s", d)
+		}
+	}
 }

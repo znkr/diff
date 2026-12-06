@@ -60,13 +60,6 @@ var Impls = []Impl{
 		BenchmarkFn: BenchmarkZnkr(diff.Minimal(), textdiff.IndentHeuristic(), textdiff.UnifiedHeader("x", "y")),
 	},
 	{
-		Name: "znkr-fast",
-		Diff: func(x, y []byte) []byte {
-			return textdiff.Unified(x, y, diff.Fast(), textdiff.IndentHeuristic(), textdiff.UnifiedHeader("x", "y"))
-		},
-		BenchmarkFn: BenchmarkZnkr(diff.Fast(), textdiff.IndentHeuristic(), textdiff.UnifiedHeader("x", "y")),
-	},
-	{
 		Name: "go-internal",
 		Diff: func(x, y []byte) []byte {
 			return gointernal.Diff("x", x, "y", y)
