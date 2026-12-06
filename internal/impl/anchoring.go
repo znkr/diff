@@ -65,88 +65,76 @@ var blockPool pool.Slice[block.Block]
 // Princeton TR #170 (January 1975), available at
 // https://research.swtch.com/tgs170.pdf.
 func splitAtAnchors(b block.Block, nanchors int, counts []byte, x, y []int) []block.Block {
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-	if nanchors == 0 {
-		for smax > smin && tmax > tmin && x[smax-1] == y[tmax-1] {
-			smax--
-			tmax--
-		}
-		out := blockPool.GetUncleared(1)[:0]
-		if smin < smax || tmin < tmax {
-			out = append(out, block.Make(smin, tmin, smax, tmax))
-		}
+	for b.X1 > b.X0 && b.Y1 > b.Y0 && x[b.X1-1] == y[b.Y1-1] {
+		b.X1--
+		b.Y1--
+	}
+	if b.X0 == b.X1 && b.Y0 == b.Y1 {
+		return blockPool.GetUncleared(1)[:0]
+	}
+	if nanchors == 0 || b.X0 == b.X1 || b.Y0 == b.Y1 {
+		out := blockPool.GetUncleared(1)
+		out[0] = b
 		return out
 	}
 
-	scratch := pool.Ints.GetUncleared(5*nanchors + len(counts))
+	scratch := pool.Ints.GetUncleared(4*nanchors + len(counts))
 	defer pool.Ints.Put(scratch)
 	buf := scratch
-	var xi, yi, inv, T, L, idx []int
-	xi, buf = buf[:0:nanchors], buf[nanchors:]
-	yi, buf = buf[:0:nanchors], buf[nanchors:]
-	inv, buf = buf[:0:nanchors], buf[nanchors:]
-	T, buf = buf[:0:nanchors], buf[nanchors:]
-	L, buf = buf[:nanchors], buf[nanchors:]
-	// idx maps an anchor's ID to its index in yi. IDs are dense, so a slice
-	// works.
+	var px, py, tScratch, lScratch, idx []int
+	px, buf = buf[:0:nanchors], buf[nanchors:]
+	py, buf = buf[:0:nanchors], buf[nanchors:]
+	tScratch, buf = buf[:0:nanchors], buf[nanchors:]
+	lScratch, buf = buf[:nanchors], buf[nanchors:]
+	// idx maps an anchor's ID to its index in y[b.Y0:b.Y1]. Because idx is
+	// uncleared, candidate indices are verified with bounds + y[ay] == e.
 	idx = buf[:len(counts)]
 
-	// Gather the indices of anchors in x and y:
-	//	xi[i] = increasing indexes of anchors in x with a match in y.
-	//	yi[i] = increasing indexes of anchors in y.
-	//	inv[i] = index j such that x[xi[i]] = y[yi[j]].
-	// The match of an anchor in x[smin:smax] can be outside y[tmin:tmax], so
-	// idx holds -1 for those anchors unless y[tmin:tmax] has their match.
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
+	for j, e := range y[tmin:tmax] {
+		if counts[e] == countAnchor {
+			idx[e] = tmin + j
+		}
+	}
 	for i, e := range x[smin:smax] {
 		if counts[e] == countAnchor {
-			idx[e] = -1
-			xi = append(xi, smin+i)
+			if ay := idx[e]; ay >= tmin && ay < tmax && y[ay] == e {
+				px = append(px, smin+i)
+				py = append(py, ay)
+			}
 		}
 	}
-	for i, e := range y[tmin:tmax] {
-		if counts[e] == countAnchor {
-			idx[e] = len(yi)
-			yi = append(yi, tmin+i)
-		}
-	}
-	n := 0
-	for _, s := range xi {
-		if j := idx[x[s]]; j >= 0 {
-			xi[n] = s
-			inv = append(inv, j)
-			n++
-		}
-	}
-	xi = xi[:n]
 
-	// Apply Algorithm A from Szymanski's paper: A = inv and B = [0, len(yi)).
-	// Extend each selected anchor into a maximal matching block and collect the
-	// active blocks in between.
-	sel := szymanskiLIS(inv, T, L[:n])
-	out := blockPool.GetUncleared(len(sel) + 1)[:0]
-	cx, cy := smin, tmin
+	matched, _ := expandAnchors(x, y, b, px, py, py, tScratch, lScratch)
+	return block.Invert(b, matched)
+}
+
+// expandAnchors selects a longest non-crossing chain of anchors (px[i], py[i])
+// via Szymanski LIS on lisVals, maximally expands each non-overlapping anchor
+// within b, and returns the matched blocks (pooled in blockPool with capacity >=
+// len(matched)+1 for in-place block.Invert) and their total element count.
+func expandAnchors(x, y []int, b block.Block, px, py, lisVals, tScratch, lScratch []int) ([]block.Block, int) {
+	var sel []int
+	if len(lisVals) > 0 {
+		sel = szymanskiLIS(lisVals, tScratch, lScratch[:len(lisVals)])
+	}
+	matched := blockPool.GetUncleared(len(sel) + 1)[:0]
+	total := 0
+	cx, cy := b.X0, b.Y0
 	for _, i := range sel {
-		ax, ay := xi[i], yi[inv[i]]
+		ax, ay := px[i], py[i]
 		if ax < cx || ay < cy {
 			continue
 		}
-		m := extendAnchor(x, y, cx, cy, ax, ay, smax, tmax)
-		if cx < m.X0 || cy < m.Y0 {
-			out = append(out, block.Make(cx, cy, m.X0, m.Y0))
-		}
+		m := block.Expand(x, y, b.After(cx, cy), ax, ay, 1)
+		matched = append(matched, m)
+		total += m.X1 - m.X0
 		cx, cy = m.X1, m.Y1
-		if cx >= smax && cy >= tmax {
-			return out
+		if cx >= b.X1 || cy >= b.Y1 {
+			break
 		}
 	}
-	for smax > cx && tmax > cy && x[smax-1] == y[tmax-1] {
-		smax--
-		tmax--
-	}
-	if cx < smax || cy < tmax {
-		out = append(out, block.Make(cx, cy, smax, tmax))
-	}
-	return out
+	return matched, total
 }
 
 // szymanskiLIS computes the longest strictly increasing subsequence of vals
@@ -176,23 +164,6 @@ func szymanskiLIS(vals, tScratch, lScratch []int) []int {
 		}
 	}
 	return t
-}
-
-// extendAnchor expands the anchor match (ax, ay) backward (stopping at minX,
-// minY) and forward (stopping at maxX, maxY) across matching elements of x and
-// y, returning the resulting matched block.
-func extendAnchor(x, y []int, minX, minY, ax, ay, maxX, maxY int) block.Block {
-	x0, y0 := ax, ay
-	for x0 > minX && y0 > minY && x[x0-1] == y[y0-1] {
-		x0--
-		y0--
-	}
-	x1, y1 := ax+1, ay+1
-	for x1 < maxX && y1 < maxY && x[x1] == y[y1] {
-		x1++
-		y1++
-	}
-	return block.Make(x0, y0, x1, y1)
 }
 
 // maxBlockDiag returns the maximum (X1-X0)+(Y1-Y0) across bs so the Myers

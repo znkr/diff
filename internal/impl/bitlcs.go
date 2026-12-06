@@ -132,18 +132,8 @@ func bitLCSAnchorBound(x, y []int, idMap []uint32, maxAnchors int) int {
 			py = append(py, j)
 		}
 	}
-	sel := szymanskiLIS(px, scratch[2*capN:2*capN:3*capN], scratch[3*capN:3*capN+len(px)])
-	lcs := 0
-	cx, cy := 0, 0
-	for _, idx := range sel {
-		ax, ay := px[idx], py[idx]
-		if ax < cx || ay < cy {
-			continue
-		}
-		m := extendAnchor(x, y, cx, cy, ax, ay, len(x), len(y))
-		lcs += m.X1 - m.X0
-		cx, cy = m.X1, m.Y1
-	}
+	matched, lcs := expandAnchors(x, y, block.Make(0, 0, len(x), len(y)), px, py, px, scratch[2*capN:2*capN:3*capN], scratch[3*capN:3*capN+len(px)])
+	blockPool.Put(matched)
 	return lcs
 }
 
