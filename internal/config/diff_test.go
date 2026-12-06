@@ -95,6 +95,18 @@ func TestFromDiffOptions(t *testing.T) {
 			},
 		},
 		{
+			name: "fast-aliases-default",
+			opts: []config.DiffOption{
+				diff.Minimal(),
+				diff.Fast(),
+			},
+			want: config.Diff{
+				Context:         config.DefaultDiff.Context,
+				Mode:            config.ModeDefault,
+				IndentHeuristic: config.DefaultDiff.IndentHeuristic,
+			},
+		},
+		{
 			name: "nil-options-ignored",
 			opts: []config.DiffOption{
 				nil,
@@ -129,7 +141,7 @@ func TestFromDiffOptions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := config.FromDiffOptions(tt.opts, config.Context|config.Minimal|config.IndentHeuristic|config.UnifiedHeader)
+			got := config.FromDiffOptions(tt.opts, config.Context|config.Minimal|config.Fast|config.IndentHeuristic|config.UnifiedHeader)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("FromDiffOptions(...) result are different [-want,+got]:\n%s", diff)
 			}

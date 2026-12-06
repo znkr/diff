@@ -25,7 +25,7 @@
 //
 // Performance: Default complexity is O(N^1.5 log N) time and O(N) space. With
 // [Minimal], time complexity is O(ND) where N = len(x) + len(y) and D is the
-// number of edits. With [Fast], time complexity is O(N log N).
+// number of edits.
 //
 // Note: For a line-by-line diff of text, please see [znkr.io/diff/textdiff].
 //
