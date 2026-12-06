@@ -60,16 +60,13 @@ type Config struct {
 // Unified configures the output of textdiff.Unified, textdiff.AppendUnified
 // and textdiff.WriteUnified.
 type Unified struct {
-	// If not nil, the output starts with the file header "--- X" and "+++ Y".
-	Header *UnifiedHeaderConfig
+	// If HasHeader is true, the output starts with the file header
+	// "--- HeaderX" and "+++ HeaderY".
+	HasHeader        bool
+	HeaderX, HeaderY string
 
 	// Color escape sequences. The zero value disables colors.
 	Color ColorConfig
-}
-
-// UnifiedHeaderConfig holds the labels of the file header of a unified diff.
-type UnifiedHeaderConfig struct {
-	X, Y string
 }
 
 type ColorConfig struct {
@@ -105,6 +102,9 @@ type Option func(*Config) Flag
 
 // FromOptions creates a configuration from a set of options.
 func FromOptions(opts []Option, allowed Flag) Config {
+	if len(opts) == 0 {
+		return Default
+	}
 	cfg := Default
 	for _, opt := range opts {
 		flag := opt(&cfg)

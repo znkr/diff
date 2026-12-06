@@ -302,22 +302,23 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 	xMissingNewline := len(x) > 0 && x[len(x)-1] != '\n'
 	yMissingNewline := len(y) > 0 && y[len(y)-1] != '\n'
 
+	var hbuf [16]rvecs.Hunk
+	hs := rvecs.AppendHunks(hbuf[:0], rx, ry, cfg)
+	if len(hs) == 0 {
+		return dst, nil
+	}
+
 	var unified config.Unified
 	if cfg.Unified != nil {
 		unified = *cfg.Unified
 	}
 	colors := unified.Color
 
-	var hbuf [16]rvecs.Hunk
-	hs := rvecs.AppendHunks(hbuf[:0], rx, ry, cfg)
-	// Equal inputs have an empty diff, without a header.
-	writeHeader := unified.Header != nil && len(hs) > 0
-
 	// Precompute output buffer size.
 	n := 0
 	var lx, ly fileLabel
-	if writeHeader {
-		lx, ly = scanLabel(unified.Header.X), scanLabel(unified.Header.Y)
+	if unified.HasHeader {
+		lx, ly = scanLabel(unified.HeaderX), scanLabel(unified.HeaderY)
 		n += 2 * (len("--- \n") + len(colors.FileHeader) + len(colors.Reset))
 		n += lx.size + ly.size
 	}
@@ -347,19 +348,17 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 			}
 		}
 	}
-	if len(hs) > 0 {
-		last := hs[len(hs)-1]
-		if xMissingNewline && last.S1 == xlines.Len() {
-			n += len(missingNewline)
-		}
-		if yMissingNewline && last.T1 == ylines.Len() {
-			n += len(missingNewline)
-		}
+	last := hs[len(hs)-1]
+	if xMissingNewline && last.S1 == xlines.Len() {
+		n += len(missingNewline)
+	}
+	if yMissingNewline && last.T1 == ylines.Len() {
+		n += len(missingNewline)
 	}
 
 	// Format output.
 	b := slices.Grow(dst, min(n, flushAt))
-	if writeHeader {
+	if unified.HasHeader {
 		b = appendFileHeader(b, "--- ", lx, colors)
 		b = appendFileHeader(b, "+++ ", ly, colors)
 	}
