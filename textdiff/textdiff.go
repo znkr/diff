@@ -102,47 +102,33 @@ func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
 		nedits += hunk.Edits
 	}
 
-	eout := make([]Edit[T], 0, nedits)
-	hout := make([]Hunk[T], 0, len(hs))
-	for _, hunk := range hs {
-		for s, t := hunk.S0, hunk.T0; s < hunk.S1 || t < hunk.T1; {
-			for e := min(rx.NextClear(s), hunk.S1); s < e; {
-				eout = append(eout, Edit[T]{
-					Op:      diff.Delete,
-					Line:    d.xLine(s),
-					LineNoX: s,
-					LineNoY: -1,
-				})
-				s++
+	eout := make([]Edit[T], nedits)
+	hout := make([]Hunk[T], len(hs))
+	ei := 0
+	for hi, hunk := range hs {
+		eStart := ei
+		for c := rvecs.NewCursor(hunk.S0, hunk.S1, hunk.T0, hunk.T1); c.Step(rx, ry); {
+			for s := c.S0; s < c.S1; s++ {
+				eout[ei] = Edit[T]{Op: diff.Delete, Line: d.xLine(s), LineNoX: s, LineNoY: -1}
+				ei++
 			}
-			for e := min(ry.NextClear(t), hunk.T1); t < e; {
-				eout = append(eout, Edit[T]{
-					Op:      diff.Insert,
-					Line:    d.yLine(t),
-					LineNoX: -1,
-					LineNoY: t,
-				})
-				t++
+			for t := c.T0; t < c.T1; t++ {
+				eout[ei] = Edit[T]{Op: diff.Insert, Line: d.yLine(t), LineNoX: -1, LineNoY: t}
+				ei++
 			}
-			for e := s + min(min(rx.NextSet(s), hunk.S1)-s, min(ry.NextSet(t), hunk.T1)-t); s < e; {
-				eout = append(eout, Edit[T]{
-					Op:      diff.Match,
-					Line:    d.xLine(s),
-					LineNoX: s,
-					LineNoY: t,
-				})
-				s++
-				t++
+			for k := range c.MK {
+				s, t := c.MS+k, c.MT+k
+				eout[ei] = Edit[T]{Op: diff.Match, Line: d.xLine(s), LineNoX: s, LineNoY: t}
+				ei++
 			}
 		}
-		hout = append(hout, Hunk[T]{
+		hout[hi] = Hunk[T]{
 			LineNoX:    hunk.S0,
 			EndLineNoX: hunk.S1,
 			LineNoY:    hunk.T0,
 			EndLineNoY: hunk.T1,
-			Edits:      slices.Clip(eout),
-		})
-		eout = eout[len(eout):]
+			Edits:      eout[eStart:ei:ei],
+		}
 	}
 	return hout
 }
@@ -167,58 +153,26 @@ func Edits[T string | []byte](x, y T, opts ...Option) []Edit[T] {
 
 func edits[T string | []byte](d *lineDiff[T]) []Edit[T] {
 	rx, ry := d.rx, d.ry
-	// Compute the number of edits, this is relatively cheap and allows us to
-	// preallocate the return value.
-	n, m := rx.Len()-1, ry.Len()-1
-	var nedits int
-	for s, t := 0, 0; s < n || t < m; {
-		for e := min(rx.NextClear(s), n); s < e; {
-			nedits++
-			s++
-		}
-		for e := min(ry.NextClear(t), m); t < e; {
-			nedits++
-			t++
-		}
-		for e := s + min(min(rx.NextSet(s), n)-s, min(ry.NextSet(t), m)-t); s < e; {
-			nedits++
-			s++
-			t++
-		}
-	}
+	nedits := rvecs.EditsLen(rx, ry)
 	if nedits == 0 {
 		return nil
 	}
-
-	eout := make([]Edit[T], 0, nedits)
-	for s, t := 0, 0; s < n || t < m; {
-		for e := min(rx.NextClear(s), n); s < e; {
-			eout = append(eout, Edit[T]{
-				Op:      diff.Delete,
-				Line:    d.xLine(s),
-				LineNoX: s,
-				LineNoY: -1,
-			})
-			s++
+	n, m := rx.Len()-1, ry.Len()-1
+	eout := make([]Edit[T], nedits)
+	ei := 0
+	for c := rvecs.NewCursor(0, n, 0, m); c.Step(rx, ry); {
+		for s := c.S0; s < c.S1; s++ {
+			eout[ei] = Edit[T]{Op: diff.Delete, Line: d.xLine(s), LineNoX: s, LineNoY: -1}
+			ei++
 		}
-		for e := min(ry.NextClear(t), m); t < e; {
-			eout = append(eout, Edit[T]{
-				Op:      diff.Insert,
-				Line:    d.yLine(t),
-				LineNoX: -1,
-				LineNoY: t,
-			})
-			t++
+		for t := c.T0; t < c.T1; t++ {
+			eout[ei] = Edit[T]{Op: diff.Insert, Line: d.yLine(t), LineNoX: -1, LineNoY: t}
+			ei++
 		}
-		for e := s + min(min(rx.NextSet(s), n)-s, min(ry.NextSet(t), m)-t); s < e; {
-			eout = append(eout, Edit[T]{
-				Op:      diff.Match,
-				Line:    d.xLine(s),
-				LineNoX: s,
-				LineNoY: t,
-			})
-			s++
-			t++
+		for k := range c.MK {
+			s, t := c.MS+k, c.MT+k
+			eout[ei] = Edit[T]{Op: diff.Match, Line: d.xLine(s), LineNoX: s, LineNoY: t}
+			ei++
 		}
 	}
 	return eout
@@ -326,25 +280,15 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 		n += len("@@ - + @@\n")
 		n += rangeLen(h.S0, h.S1) + rangeLen(h.T0, h.T1)
 		n += len(colors.HunkHeader) + len(colors.Reset)
-		for s, t := h.S0, h.T0; s < h.S1 || t < h.T1; {
-			if s < h.S1 && rx.Get(s) {
-				n += len(colors.Delete) + len(colors.Reset)
-				e := min(rx.NextClear(s), h.S1)
-				n += (e - s) + xlines.Size(s, e)
-				s = e
+		for c := rvecs.NewCursor(h.S0, h.S1, h.T0, h.T1); c.Step(rx, ry); {
+			if c.S0 < c.S1 {
+				n += len(colors.Delete) + len(colors.Reset) + (c.S1 - c.S0) + xlines.Size(c.S0, c.S1)
 			}
-			if t < h.T1 && ry.Get(t) {
-				n += len(colors.Insert) + len(colors.Reset)
-				e := min(ry.NextClear(t), h.T1)
-				n += (e - t) + ylines.Size(t, e)
-				t = e
+			if c.T0 < c.T1 {
+				n += len(colors.Insert) + len(colors.Reset) + (c.T1 - c.T0) + ylines.Size(c.T0, c.T1)
 			}
-			if s < h.S1 && t < h.T1 && !rx.Get(s) && !ry.Get(t) {
-				n += len(colors.Match) + len(colors.Reset)
-				k := min(min(rx.NextSet(s), h.S1)-s, min(ry.NextSet(t), h.T1)-t)
-				n += k + xlines.Size(s, s+k)
-				s += k
-				t += k
+			if c.MK > 0 {
+				n += len(colors.Match) + len(colors.Reset) + c.MK + xlines.Size(c.MS, c.MS+c.MK)
 			}
 		}
 	}
@@ -371,10 +315,10 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 		b = append(b, " @@"...)
 		b = append(b, colors.Reset...)
 		b = append(b, '\n')
-		for s, t := h.S0, h.T0; s < h.S1 || t < h.T1; {
-			if s < h.S1 && rx.Get(s) {
+		for c := rvecs.NewCursor(h.S0, h.S1, h.T0, h.T1); c.Step(rx, ry); {
+			if c.S0 < c.S1 {
 				b = append(b, colors.Delete...)
-				for e := min(rx.NextClear(s), h.S1); s < e; {
+				for s := c.S0; s < c.S1; s++ {
 					b = append(b, prefixDelete...)
 					b = append(b, xlines.Line(s)...)
 					if len(b) >= flushAt {
@@ -383,16 +327,15 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 							return b, err
 						}
 					}
-					s++
 				}
-				if xMissingNewline && s == xlines.Len() {
+				if xMissingNewline && c.S1 == xlines.Len() {
 					b = append(b, missingNewline...)
 				}
 				b = append(b, colors.Reset...)
 			}
-			if t < h.T1 && ry.Get(t) {
+			if c.T0 < c.T1 {
 				b = append(b, colors.Insert...)
-				for e := min(ry.NextClear(t), h.T1); t < e; {
+				for t := c.T0; t < c.T1; t++ {
 					b = append(b, prefixInsert...)
 					b = append(b, ylines.Line(t)...)
 					if len(b) >= flushAt {
@@ -401,16 +344,15 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 							return b, err
 						}
 					}
-					t++
 				}
-				if yMissingNewline && t == ylines.Len() {
+				if yMissingNewline && c.T1 == ylines.Len() {
 					b = append(b, missingNewline...)
 				}
 				b = append(b, colors.Reset...)
 			}
-			if s < h.S1 && t < h.T1 && !rx.Get(s) && !ry.Get(t) {
+			if c.MK > 0 {
 				b = append(b, colors.Match...)
-				for e := s + min(min(rx.NextSet(s), h.S1)-s, min(ry.NextSet(t), h.T1)-t); s < e; {
+				for s := c.MS; s < c.MS+c.MK; s++ {
 					b = append(b, prefixMatch...)
 					b = append(b, xlines.Line(s)...)
 					if len(b) >= flushAt {
@@ -419,10 +361,8 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 							return b, err
 						}
 					}
-					s++
-					t++
 				}
-				if xMissingNewline && s == xlines.Len() {
+				if xMissingNewline && c.MS+c.MK == xlines.Len() {
 					b = append(b, missingNewline...)
 				}
 				b = append(b, colors.Reset...)
