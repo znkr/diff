@@ -19,17 +19,21 @@ import (
 	"znkr.io/diff/textdiff/color"
 )
 
-// Option configures the behavior of comparison functions.
+// Option configures the behavior of comparison functions. If an option is
+// provided multiple times, the last one wins. Passing an option that a function
+// does not support panics.
 //
-// Note: The [options defined in the diff package] work for most functions in
-// this package too. See the description of the individual functions for a list
-// of supported options.
-//
-// [options defined in the diff package]: https://pkg.go.dev/znkr.io/diff#Option
+// Options defined in [znkr.io/diff] (such as [diff.Context] and
+// [diff.Minimal]) work for functions in this package too. See the description
+// of each function for the options it supports.
 type Option = config.Option
 
 // IndentHeuristic applies a heuristic to make diffs easier to read by improving
-// the placement of edit boundaries.
+// the placement of edit boundaries. It preserves edit-script length and can be
+// combined with [diff.Minimal].
+//
+// Supported by [Hunks], [Edits], [Unified], [AppendUnified], and
+// [WriteUnified].
 //
 // This implements a heuristic that shifts edit boundaries to align with
 // indentation patterns, making the resulting diff more readable for humans. The
@@ -42,6 +46,7 @@ func IndentHeuristic() Option {
 }
 
 // UnifiedHeader starts the output of a unified diff with a file header.
+// Supported by [Unified], [AppendUnified], and [WriteUnified].
 //
 // The header has the format:
 //
@@ -56,7 +61,8 @@ func IndentHeuristic() Option {
 //   - A label containing a control character, a double quote or a backslash
 //     is written in double quotes with C-style escapes. BSD patch doesn't
 //     decode such a label.
-//   - Other labels are written as given, including non-ASCII bytes.
+//   - Other labels are written as given, including non-ASCII bytes. Note that
+//     GNU patch strips leading spaces from unquoted labels.
 //   - A label containing a space is followed by a tab. Without it, patch reads
 //     the file name only up to the first space.
 //
@@ -69,14 +75,15 @@ func UnifiedHeader(x, y string) Option {
 	}
 }
 
-// TerminalColors uses ANSI escape codes to color the output of [Unified].
+// TerminalColors uses ANSI escape codes to color the output of [Unified],
+// [AppendUnified], and [WriteUnified].
 //
 // By default, the colors try to emulate git's color scheme, but the colors can
 // be overridden using [color.Option]. Passing TerminalColors more than once
 // replaces the previous color configuration.
 //
-// Note: Using TerminalColors will output ANSI escape quotes unconditionally.
-// It's the callers responsibility to make sure it's only used in contexts that
+// Note: Using TerminalColors outputs ANSI escape codes unconditionally.
+// It is the caller's responsibility to ensure it is only used in contexts that
 // support ANSI escape sequences (e.g. by guarding the use of this option with
 // [github.com/mattn/go-isatty]).
 //

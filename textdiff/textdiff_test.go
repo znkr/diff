@@ -314,7 +314,7 @@ func TestUnifiedEdgeCases(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := Unified(tt.x, tt.y)
 			if got != tt.want {
-				t.Errorf("Unified(...) if different:\ngot:  %q\nwant: %q", got, tt.want)
+				t.Errorf("Unified(...) is different:\ngot:  %q\nwant: %q", got, tt.want)
 			}
 			if *validate && len(got) > 0 {
 				patched, err := unixtools.Patch(tt.x, got)
@@ -473,7 +473,7 @@ new hunk
 		t.Run(tt.name, func(t *testing.T) {
 			got := Unified(tt.x, tt.y, tt.opts...)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("Unified(...) result are different:\ngot:\n%s\nwant:\n%s\ndiff [-got,+want]:\n%s", got, tt.want, diff)
+				t.Errorf("Unified(...) result is different:\ngot:\n%s\nwant:\n%s\ndiff [-want,+got]:\n%s", got, tt.want, diff)
 			}
 		})
 	}
@@ -680,7 +680,7 @@ func TestUnifiedHeader(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got := Unified(tt.x, tt.y, tt.opts...)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("Unified(...) result are different:\ngot:  %q\nwant: %q\ndiff [-got,+want]:\n%s", got, tt.want, diff)
+				t.Errorf("Unified(...) result is different:\ngot:  %q\nwant: %q\ndiff [-want,+got]:\n%s", got, tt.want, diff)
 			}
 
 			prefix := []byte("prefix\n")
@@ -1110,7 +1110,7 @@ end
 		t.Run(tt.name, func(t *testing.T) {
 			got := Hunks(tt.x, tt.y, tt.opts...)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("HunksFunc(...) result is different [-want, +got]:\n%s", diff)
+				t.Errorf("Hunks(...) result is different [-want, +got]:\n%s", diff)
 			}
 		})
 	}
@@ -1227,6 +1227,36 @@ end
 	}
 }
 
+func TestOptionValidationAndEdgeCases(t *testing.T) {
+	x := "a\nb\nc\nd\ne\n"
+	y := "a\nx\nc\nd\ne\n"
+
+	// Nil options are ignored and negative Context clamps to 0.
+	if got, want := Unified(x, y, nil, diff.Context(-3), nil), Unified(x, y, diff.Context(0)); got != want {
+		t.Errorf("Unified(nil, Context(-3)) = %q, want %q", got, want)
+	}
+	// Last UnifiedHeader wins.
+	got := Unified(x, y, UnifiedHeader("old1", "new1"), UnifiedHeader("old2", "new2"))
+	if !strings.HasPrefix(got, "--- old2\n+++ new2\n") {
+		t.Errorf("repeated UnifiedHeader did not use last value: %q", got)
+	}
+
+	mustPanic := func(name string, fn func()) {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Errorf("%s did not panic", name)
+			}
+		}()
+		fn()
+	}
+	mustPanic("Hunks+UnifiedHeader", func() { Hunks(x, y, UnifiedHeader("a", "b")) })
+	mustPanic("Hunks+TerminalColors", func() { Hunks(x, y, TerminalColors()) })
+	mustPanic("Edits+Context", func() { Edits(x, y, diff.Context(1)) })
+	mustPanic("Edits+UnifiedHeader", func() { Edits(x, y, UnifiedHeader("a", "b")) })
+	mustPanic("Edits+TerminalColors", func() { Edits(x, y, TerminalColors()) })
+}
+
 func TestBytesEditLineCapClamped(t *testing.T) {
 	x := []byte("first\nsecond\nthird\n")
 	y := []byte("first\nchanged\nthird\n")
@@ -1248,6 +1278,22 @@ func TestBytesEditLineCapClamped(t *testing.T) {
 	}
 	if string(x) != origX || string(y) != origY {
 		t.Fatalf("appending to []byte Edit.Line mutated input slices: x=%q y=%q", x, y)
+	}
+}
+
+func TestWriteUnifiedLargeLineAndHeader(t *testing.T) {
+	longLine := strings.Repeat("a", flushSize+4096) + "\n"
+	longHeader := strings.Repeat("h", flushSize+1024)
+	x := "head\n" + longLine + "tail\n"
+	y := "head\n" + strings.Repeat("b", flushSize+4096) + "\ntail\n"
+
+	want := Unified(x, y, UnifiedHeader(longHeader, longHeader))
+	var buf bytes.Buffer
+	if err := WriteUnified(&buf, x, y, UnifiedHeader(longHeader, longHeader)); err != nil {
+		t.Fatalf("WriteUnified failed: %v", err)
+	}
+	if buf.String() != want {
+		t.Fatalf("WriteUnified large output len=%d != Unified len=%d", buf.Len(), len(want))
 	}
 }
 

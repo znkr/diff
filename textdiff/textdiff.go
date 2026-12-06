@@ -21,9 +21,12 @@
 // buffer or an [io.Writer]. [ParseUnified] reads a unified diff, as written by
 // [Unified], git diff or diff -u, into the hunks of each file.
 //
-// Performance: Default complexity is O(N^1.5 log N) time and O(N) space. With
-// [diff.Minimal], time complexity becomes O(ND) where N = len(x) + len(y) and D
-// is the number of edits.
+// Performance: Typical runtime (~98% of real-world diffs) is linear in the
+// input size O(B). Worst-case complexity is O(B + N^1.5 log N) time and O(N)
+// working space (plus up to O(B) for formatted output in [Unified] and
+// [AppendUnified]), where B is the total input byte length and N is the total
+// number of lines in x and y. With [diff.Minimal], worst-case time complexity
+// is O(B + ND) where D is the number of line edits.
 package textdiff
 
 import (
@@ -45,6 +48,9 @@ import (
 
 // Edit describes a single edit of a line-by-line diff.
 //
+// Line includes its trailing '\n', except for the final line of an input that
+// does not end in '\n'.
+//
 //   - For Match, Line contains the matching line. LineNoX and LineNoY contain
 //     the respective line numbers (zero-based) in the input.
 //   - For Delete, Line contains the deleted line from x. LineNoX contains the
@@ -57,14 +63,15 @@ type Edit[T string | []byte] struct {
 	Line             T
 }
 
-// Hunk describes a sequence of consecutive edits.
+// Hunk describes a sequence of consecutive edits. Line ranges are zero-based
+// and half-open: [LineNoX, EndLineNoX) in x and [LineNoY, EndLineNoY) in y.
 type Hunk[T string | []byte] struct {
-	// Start and end line in x (zero-based).
+	// Half-open line range [LineNoX, EndLineNoX) in x (zero-based).
 	LineNoX, EndLineNoX int
-	// Start and end line in y (zero-based).
+	// Half-open line range [LineNoY, EndLineNoY) in y (zero-based).
 	LineNoY, EndLineNoY int
-	// Edits to transform x lines LineNoX..EndLineNoX to y lines
-	// LineNoY..EndLineNoY
+	// Edits to transform x lines [LineNoX, EndLineNoX) to y lines
+	// [LineNoY, EndLineNoY).
 	Edits []Edit[T]
 }
 
@@ -72,11 +79,13 @@ type Hunk[T string | []byte] struct {
 // convert from one to the other.
 //
 // The output is a sequence of hunks that each describe a number of consecutive
-// edits. Hunks include a number of matching elements before and after the last
-// delete or insert operation. The number of elements can be configured using
-// [diff.Context].
+// edits. Hunks include a number of matching lines before the first and after
+// the last change. The number of lines can be configured using [diff.Context].
 //
 // If x and y are identical, the output has length zero.
+//
+// The Line of each edit is a subslice of x or y, so it changes when a []byte
+// input does.
 //
 // The following options are supported: [diff.Context], [diff.Minimal],
 // [IndentHeuristic]
@@ -124,8 +133,11 @@ func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
 // Edits compares the lines in x and y and returns the changes necessary to
 // convert from one to the other.
 //
-// Edits returns edits for every element in the input. If x and y are identical,
-// the output will consist of a match edit for every input element.
+// Edits returns edits for every line in the input. If x and y are identical,
+// the output will consist of a match edit for every input line.
+//
+// The Line of each edit is a subslice of x or y, so it changes when a []byte
+// input does.
 //
 // The following options are supported: [diff.Minimal], [IndentHeuristic]
 //
@@ -193,7 +205,8 @@ const (
 const missingNewline = "\n\\ No newline at end of file\n"
 
 // Unified compares the lines in x and y and returns the changes necessary to
-// convert from one to the other in unified format.
+// convert from one to the other in unified format. If x and y are identical, it
+// returns the zero value ("" or nil).
 //
 // The following options are supported: [diff.Context], [diff.Minimal],
 // [IndentHeuristic], [TerminalColors], [UnifiedHeader]
@@ -230,13 +243,20 @@ func AppendUnified[T string | []byte](dst []byte, x, y T, opts ...Option) []byte
 // minor version upgrades. DO NOT rely on the output being stable.
 func WriteUnified[T string | []byte](w io.Writer, x, y T, opts ...Option) error {
 	buf := pool.Bytes.GetUncleared(flushSize)
-	out, err := formatUnified(buf[:0], w, x, y, opts)
+	out := buf[:0]
+	// An io.Writer must not retain the slice it's given, so the buffer can go
+	// back to the pool even if formatUnified or w.Write panics.
+	defer func() {
+		pool.Bytes.Put(out)
+		if cap(out) != cap(buf) {
+			pool.Bytes.Put(buf)
+		}
+	}()
+	var err error
+	out, err = formatUnified(out, w, x, y, opts)
 	if err == nil && len(out) > 0 {
 		_, err = w.Write(out)
 	}
-	// An io.Writer must not retain the slice it's given, so the buffer can go
-	// back to the pool.
-	pool.Bytes.Put(out)
 	return err
 }
 

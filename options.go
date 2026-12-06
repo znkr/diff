@@ -17,17 +17,18 @@ package diff
 import "znkr.io/diff/internal/config"
 
 // Option configures the behavior of comparison functions. If an option is
-// provided multiple times, the last one wins.
+// provided multiple times, the last one wins. Passing an option that a function
+// does not support panics.
 type Option = config.Option
 
 // Context sets the number of unchanged elements to include around each hunk.
-// The default is 3.
+// The default is 3. Negative values are clamped to 0.
 //
 // Context anchors diffs in the surrounding context in addition to position
 // information. For example, with Context(2), you'll see 2 unchanged elements
 // before and after each group of changes.
 //
-// Only supported by functions that return hunks.
+// Supported by functions that return hunks or unified diffs.
 func Context(n int) Option {
 	return func(cfg *config.Config) config.Flag {
 		cfg.Context = max(0, n)
@@ -43,8 +44,10 @@ func Context(n int) Option {
 // this option when you need the absolute shortest diff, at the cost of
 // potentially slower performance.
 //
-// Performance impact: Changes time complexity from O(N^1.5 log N) to O(ND)
-// where N = len(x) + len(y) and D is the number of differences.
+// Performance impact: Changes worst-case time complexity from O(N^1.5 log N) to
+// O(ND) where N = len(x) + len(y) and D is the number of differences. On
+// real-world diffs, Minimal is about 1.3x slower per file on average, 2.5x
+// slower in total runtime, and 4x-7x slower in the tail (p99-p99.9).
 func Minimal() Option {
 	return func(cfg *config.Config) config.Flag {
 		cfg.Mode = config.ModeMinimal

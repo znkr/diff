@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package block defines 2D element-range blocks [X0, X1) x [Y0, Y1).
+// Package block defines 2D element-range blocks [X0, X1) x [Y0, Y1) along with
+// maximal match expansion and in-place matched-to-gap block inversion.
 package block
 
 import (

@@ -62,6 +62,9 @@ func DiffLines(x, y *lines.Lines, active []block.Block, cfg config.Config) (rx, 
 // Note that this function has generally worse performance than [Diff] for diffs
 // with many changes.
 func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry rvecs.Vec) {
+	if eq == nil {
+		panic("diff: nil equality function")
+	}
 	rx, ry = rvecs.Make(len(x), len(y))
 	s := funcDiff[T]{x: x, y: y, eq: eq, cfg: cfg}
 
@@ -86,6 +89,9 @@ func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry 
 // DiffHash compares the contents of x and y with h and returns the changes
 // necessary to convert from one to the other.
 func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Config) (rx, ry rvecs.Vec) {
+	if h == nil {
+		panic("diff: nil hasher")
+	}
 	rx, ry = rvecs.Make(len(x), len(y))
 	s := hashDiff[T]{x: x, y: y, h: h, cfg: cfg}
 
