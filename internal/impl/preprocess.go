@@ -23,206 +23,428 @@ import (
 	"znkr.io/diff/internal/rvecs"
 )
 
-// preprocess performs an important optimization that significantly reduces the
-// problem size and time complexity.
+// Preprocessing reduces the active slices x[b.X0:b.X1] and y[b.Y0:b.Y1] into
+// smaller integer slices before the diff solvers run. It combines three tasks:
 //
-// For performance reasons, it's doing a number of things at once. This makes it
-// quite hard to follow. To understand it, it's necessary to understand the
-// individual tasks:
+//  1. Dense integer IDs: Assign an integer ID in [0, nreps) to each distinct
+//     element of the indexed side. Downstream solvers compare ints instead of
+//     T and index per-ID slices instead of maps.
 //
-// Assign a unique ID to every unique input element in x and y that appears in
-// both x and y. This allows us to apply Myers' algorithm on integers instead of
-// T (for faster comparison and specialized implementation) and provides a dense
-// ID space that makes it possible to use a slice instead of a map to
-// efficiently determine which elements exist in both x and y.
+//  2. One-sided elimination: Drop elements that appear on only one side. Those
+//     elements are always deletions or insertions, so preprocessing marks them
+//     directly in rx or ry and omits them from x0 and y0. On large diffs with
+//     many unique elements, this shrinks the input before any solver runs.
 //
-// Drop all elements that only appear in x or y. These are always deletions and
-// insertions respectively. This optimization dramatically reduces the time it
-// takes to compute very large diffs, because in practice those diffs will have
-// many lines unique to x or y.
+//  3. Anchor detection: Count occurrences on each side as 0, 1, or many,
+//     packed into one byte per ID in preprocessed.counts. The low bits count
+//     the indexed side (0, countXOnce = 1, countXMany = 2) and the high bits
+//     count the matched side (0, countYOnce = 4, countYMany = 8). Elements
+//     from the matched side are counted only when they already exist in the
+//     indexed side, so c > countYOnce holds if and only if an ID appears on
+//     both sides, and c == countAnchor (1+4) holds if and only if it appears
+//     once on each side.
 //
-// Find all anchors, that is all elements that appear exactly once in
-// interesting part of x and y (x[b.X0:b.X1], y[b.Y0:b.Y1]). We do that by
-// counting the number of occurrences as 0, 1, many for both x and y. Using 0,
-// 1, 2 for counts of elements in x and 0, 4, 8 for counts of elements in y. For
-// elements in y, we only count elements that were already found in x. With
-// that, a count > 4 means the element appears in both x and y and a count = 1+4
-// means the element is an anchor.
+// Because countAnchor is symmetric between x and y, preprocessing swaps the
+// two sides when y[b.Y0:b.Y1] is non-empty and shorter than x[b.X0:b.X1],
+// indexing the shorter side and unswapping x0/y0 and xidx/yidx at the end.
+// This minimizes the lookup table size and the number of assigned IDs.
 //
-// The results are in the fields of [preprocessed]. Call [preprocessed.release]
-// when they are no longer needed.
+// Every path follows three steps:
 //
-// Note: The code below is trading some density of the ID space (and with that
-// memory) for improved runtime. The bottleneck here are hash table lookups, the
-// code below is structured so that the number of lookups is minimal.
-func preprocess[T comparable](rx, ry rvecs.Vec, x, y []T, b block.Block) preprocessed {
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-	p := newPreprocessed(smax-smin, tmax-tmin)
+//  1. Index the shorter side, assigning IDs and recording indexed-side counts.
+//  2. Match the longer side against the table, using a lockstep hint (and
+//     multi-line prefix skipping for split lines) to skip hashing across
+//     consecutive matching runs. Unmatched elements are marked in ry.
+//  3. Filter x0 in [preprocessed.filterX] to drop elements absent from the
+//     longer side, mark them in rx, populate xidx, and count nanchors.
+//
+// IDs are assigned to all distinct elements of the indexed side rather than
+// compacted after one-sided filtering. Hash-table lookups dominate runtime;
+// omitting a renumbering pass avoids extra lookups and a second pass over x0
+// and y0 at the cost of unused IDs in counts for elements unique to the
+// indexed side.
+//
+// Compact-range []int inputs bypass hashing through a direct pooled []uint32
+// slice ([preprocessIntsCompact]). All other paths use [idTable] with 32-bit
+// slots up to maxCompactN elements and 64-bit slots above that, using seeded
+// wyhash for []string and split lines and maphash for other types.
 
-	seed := maphash.MakeSeed()
-	tab := newIDTable(smax - smin)
-	defer tab.release()
+// Occurrence count flags packed into preprocessed.counts[id].
+const (
+	countXOnce  byte = 1
+	countXMany  byte = 2
+	countYOnce  byte = 4
+	countYMany  byte = 8
+	countAnchor byte = countXOnce + countYOnce
+)
 
-	// Step 1: Create an ID for every element in x[smin:smax] and count the
-	// number of occurrences.
-	for i, e := range x[smin:smax] {
-		id := tab.insert(x, smin+i, maphash.Comparable(seed, e))
-		p.addX(id)
+// shouldSwap reports whether indexing y instead of x produces a smaller table.
+func shouldSwap(b block.Block) bool {
+	return b.Y1-b.Y0 < b.X1-b.X0 && b.Y1 > b.Y0
+}
+
+func transposeBlock(b block.Block) block.Block {
+	return block.Make(b.Y0, b.X0, b.Y1, b.X1)
+}
+
+func (p *preprocessed) unswap(swapped bool) {
+	if swapped {
+		p.x0, p.y0 = p.y0, p.x0
+		p.xidx, p.yidx = p.yidx, p.xidx
 	}
-	// Step 2: Do the same for y, but already ignore everything that's not in x,
-	// except for marking these elements as insertions.
-	for i, e := range y[tmin:tmax] {
-		id := tab.lookup(x, e, maphash.Comparable(seed, e))
-		if id < 0 {
-			// Not in x, this is always an insertion.
-			ry.Set(i + tmin)
+}
+
+// preprocess assigns dense integer IDs to elements appearing in both
+// x[b.X0:b.X1] and y[b.Y0:b.Y1], marks elements unique to one side directly in
+// rx and ry, and counts occurrences to identify unique 1:1 anchors
+// (countAnchor). Call [preprocessed.release] when the result is no longer
+// needed.
+func preprocess[T comparable](rx, ry rvecs.Vec, x, y []T, b block.Block) preprocessed {
+	swapped := shouldSwap(b)
+	if swapped {
+		rx, ry = ry, rx
+		x, y = y, x
+		b = transposeBlock(b)
+	}
+	p := preprocessOrdered(rx, ry, x, y, b)
+	p.unswap(swapped)
+	return p
+}
+
+func preprocessOrdered[T comparable](rx, ry rvecs.Vec, x, y []T, b block.Block) preprocessed {
+	if xs, ok := any(x).([]int); ok {
+		if p, ok := preprocessIntsCompact(rx, ry, xs, any(y).([]int), b); ok {
+			return p
+		}
+	}
+	if xs, ok := any(x).([]string); ok {
+		return preprocessStrings(rx, ry, xs, any(y).([]string), b)
+	}
+	if b.X1-b.X0 <= maxCompactN {
+		return preprocessComparable[T, uint32](rx, ry, x, y, b)
+	}
+	return preprocessComparable[T, uint64](rx, ry, x, y, b)
+}
+
+func preprocessComparable[T comparable, S slotUint](rx, ry rvecs.Vec, x, y []T, b block.Block) preprocessed {
+	xr, yr := x[b.X0:b.X1], y[b.Y0:b.Y1]
+	p := newPreprocessed(len(xr), len(yr))
+	seed := maphash.MakeSeed()
+	tab := newIDTable[S](len(xr))
+
+	// Step 1: Assign an ID to every element in xr and count occurrences in x.
+	for i, e := range xr {
+		if rep := tab.insert(xr, i, maphash.Comparable(seed, e)); rep == i {
+			p.addX(p.nreps)
+		} else {
+			p.addX(p.x0[rep])
+		}
+	}
+
+	// Step 2: Match elements of yr against tab, using hint to skip hashing
+	// consecutive matching runs. Elements absent from xr are always insertions.
+	hint := -1
+	for i, e := range yr {
+		var id int
+		if uint(hint) < uint(len(xr)) && xr[hint] == e {
+			id = p.x0[hint]
+			hint++
+		} else {
+			rep := tab.lookup(xr, e, maphash.Comparable(seed, e))
+			if rep < 0 {
+				ry.Set(b.Y0 + i)
+				hint = -1
+				continue
+			}
+			id = p.x0[rep]
+			hint = rep + 1
+		}
+		p.addY(id, b.Y0+i)
+	}
+
+	// Step 3: Release the table before allocating xidx, then drop elements from
+	// x0 that do not appear in yr.
+	tab.release()
+	p.filterX(rx, b.X0)
+	return p
+}
+
+// preprocessIntsCompact is [preprocess] for []int inputs whose indexed values
+// span a small range, using a direct lookup slice instead of a hash table. It
+// reports whether the range fit in the direct table.
+func preprocessIntsCompact(rx, ry rvecs.Vec, xs, ys []int, b block.Block) (preprocessed, bool) {
+	xr, yr := xs[b.X0:b.X1], ys[b.Y0:b.Y1]
+	n, m := len(xr), len(yr)
+
+	lo, hi := xr[0], xr[0]
+	for _, e := range xr[1:] {
+		if e < lo {
+			lo = e
+		} else if e > hi {
+			hi = e
+		}
+	}
+	// Cap the direct table at 65,536 entries (at most 4x n, floored at 256);
+	// compute in uint64 to avoid signed int overflow on 32-bit platforms.
+	maxSpan := min(uint64(65536), max(uint64(256), uint64(n)*4))
+	span := uint64(hi) - uint64(lo)
+	if span >= maxSpan {
+		return preprocessed{}, false
+	}
+
+	spanLen := int(span) + 1
+	p := newPreprocessed(n, m)
+	// direct stores 1-based IDs (id + 1); 0 marks an unseen value.
+	direct := pool.Uint32s.Get(spanLen)
+	defer pool.Uint32s.Put(direct)
+
+	counts := p.counts
+	x0 := p.x0[:n]
+	y0 := p.y0[:m]
+	yidx := p.yidx[:m]
+	_ = x0[n-1]
+
+	nreps := 0
+	for j, e := range xr {
+		idx := uint(e - lo)
+		if v := direct[idx]; v == 0 {
+			id := nreps
+			nreps++
+			direct[idx] = uint32(id + 1)
+			counts[id] = countXOnce
+			x0[j] = id
+		} else {
+			id := int(v - 1)
+			counts[id] = countXMany
+			x0[j] = id
+		}
+	}
+	p.x0 = x0
+
+	ny := 0
+	uSpan := uint(spanLen)
+	for i, e := range yr {
+		// Unsigned subtraction maps values outside [lo, hi] to idx >= uSpan.
+		idx := uint(e - lo)
+		if idx >= uSpan {
+			ry.Set(b.Y0 + i)
 			continue
 		}
-		p.addY(id, i+tmin)
+		v := direct[idx]
+		if v == 0 {
+			ry.Set(b.Y0 + i)
+			continue
+		}
+		id := int(v - 1)
+		countY(counts, id)
+		yidx[ny] = b.Y0 + i
+		y0[ny] = id
+		ny++
 	}
-	// Step 3: Filter out elements from x0 that are not in y.
-	p.filterX(rx, smin)
+	p.y0 = y0[:ny]
+	p.yidx = yidx[:ny]
+	p.nreps = nreps
+	p.filterX(rx, b.X0)
+	return p, true
+}
+
+func preprocessStrings(rx, ry rvecs.Vec, xs, ys []string, b block.Block) preprocessed {
+	if b.X1-b.X0 <= maxCompactN {
+		return preprocessStringsWith[uint32](rx, ry, xs, ys, b)
+	}
+	return preprocessStringsWith[uint64](rx, ry, xs, ys, b)
+}
+
+func preprocessStringsWith[S slotUint](rx, ry rvecs.Vec, xs, ys []string, b block.Block) preprocessed {
+	xr, yr := xs[b.X0:b.X1], ys[b.Y0:b.Y1]
+	h := newRandomWyHasher()
+	tab := newIDTable[S](len(xr))
+
+	p := newPreprocessed(len(xr), len(yr))
+	tab.indexStrings(xr, h, &p)
+	tab.matchStrings(xr, yr, b.Y0, h, &p, ry)
+	tab.release()
+	p.filterX(rx, b.X0)
 	return p
 }
 
 // preprocessLines is [preprocess] for the lines of x and y.
 func preprocessLines(rx, ry rvecs.Vec, x, y *lines.Lines, b block.Block) preprocessed {
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-	p := newPreprocessed(smax-smin, tmax-tmin)
-
-	seed := maphash.MakeSeed()
-	tab := newIDTable(smax - smin)
-	defer tab.release()
-
-	// Lines between the common prefix and suffix are always split, so the loops
-	// read them with At, which inlines.
-	for i := smin; i < smax; i++ {
-		e := x.At(i)
-		id := tab.insertLine(x, i, e, maphash.String(seed, string(e)))
-		p.addX(id)
+	swapped := shouldSwap(b)
+	if swapped {
+		rx, ry = ry, rx
+		x, y = y, x
+		b = transposeBlock(b)
 	}
-	for i := tmin; i < tmax; i++ {
-		e := y.At(i)
-		id := tab.lookupLine(x, e, maphash.String(seed, string(e)))
-		if id < 0 {
-			ry.Set(i)
-			continue
-		}
-		p.addY(id, i)
+	p := preprocessLinesOrdered(rx, ry, x, y, b)
+	p.unswap(swapped)
+	return p
+}
+
+func preprocessLinesOrdered(rx, ry rvecs.Vec, x, y *lines.Lines, b block.Block) preprocessed {
+	if b.X1-b.X0 <= maxCompactN {
+		return preprocessLinesWith[uint32](rx, ry, x, y, b)
 	}
-	p.filterX(rx, smin)
+	return preprocessLinesWith[uint64](rx, ry, x, y, b)
+}
+
+func preprocessLinesWith[S slotUint](rx, ry rvecs.Vec, x, y *lines.Lines, b block.Block) preprocessed {
+	xs, xb := x.Raw()
+	ys, yb := y.Raw()
+	xbr, ybr := xb[b.X0:b.X1+1], yb[b.Y0:b.Y1+1]
+	h := newRandomWyHasher()
+	tab := newIDTable[S](len(xbr) - 1)
+
+	p := newPreprocessed(len(xbr)-1, len(ybr)-1)
+	tab.indexLines(xs, xbr, h, &p)
+	tab.matchLines(xs, ys, xbr, ybr, b.Y0, h, &p, ry)
+	tab.release()
+	p.filterX(rx, b.X0)
 	return p
 }
 
 // preprocessHash is [preprocess] for elements that h compares and hashes.
 func preprocessHash[T any](rx, ry rvecs.Vec, x, y []T, b block.Block, h maphash.Hasher[T]) preprocessed {
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-	p := newPreprocessed(smax-smin, tmax-tmin)
+	swapped := shouldSwap(b)
+	if swapped {
+		rx, ry = ry, rx
+		x, y = y, x
+		b = transposeBlock(b)
+	}
+	p := preprocessHashOrdered(rx, ry, x, y, b, h)
+	p.unswap(swapped)
+	return p
+}
 
+func preprocessHashOrdered[T any](rx, ry rvecs.Vec, x, y []T, b block.Block, h maphash.Hasher[T]) preprocessed {
+	if b.X1-b.X0 <= maxCompactN {
+		return preprocessHashWith[T, uint32](rx, ry, x, y, b, h)
+	}
+	return preprocessHashWith[T, uint64](rx, ry, x, y, b, h)
+}
+
+func preprocessHashWith[T any, S slotUint](rx, ry rvecs.Vec, x, y []T, b block.Block, h maphash.Hasher[T]) preprocessed {
+	xr, yr := x[b.X0:b.X1], y[b.Y0:b.Y1]
+	p := newPreprocessed(len(xr), len(yr))
 	// The zero Hash has a random seed, and Reset keeps it.
 	var mh maphash.Hash
-	tab := newIDTable(smax - smin)
+	tab := newIDTable[S](len(xr))
 	defer tab.release()
 
-	for i, e := range x[smin:smax] {
+	for i, e := range xr {
 		mh.Reset()
 		h.Hash(&mh, e)
-		id := tab.insertHash(x, smin+i, mh.Sum64(), h)
-		p.addX(id)
-	}
-	for i, e := range y[tmin:tmax] {
-		mh.Reset()
-		h.Hash(&mh, e)
-		id := tab.lookupHash(x, e, mh.Sum64(), h)
-		if id < 0 {
-			ry.Set(i + tmin)
-			continue
+		if rep := tab.insertHash(xr, i, mh.Sum64(), h); rep == i {
+			p.addX(p.nreps)
+		} else {
+			p.addX(p.x0[rep])
 		}
-		p.addY(id, i+tmin)
 	}
-	p.filterX(rx, smin)
+	hint := -1
+	for i, e := range yr {
+		var id int
+		if uint(hint) < uint(len(xr)) && h.Equal(xr[hint], e) {
+			id = p.x0[hint]
+			hint++
+		} else {
+			mh.Reset()
+			h.Hash(&mh, e)
+			rep := tab.lookupHash(xr, e, mh.Sum64(), h)
+			if rep < 0 {
+				ry.Set(b.Y0 + i)
+				hint = -1
+				continue
+			}
+			id = p.x0[rep]
+			hint = rep + 1
+		}
+		p.addY(id, b.Y0+i)
+	}
+	p.filterX(rx, b.X0)
 	return p
 }
 
 // preprocessed is the result of [preprocess], [preprocessLines], and
 // [preprocessHash].
 type preprocessed struct {
-	// x[smin:smax] as IDs except for elements that appear only in x
-	x0 []int
-	// y[tmin:tmax] as IDs except for elements that appear only in y
-	y0 []int
-	// x0[s] corresponds to x[xidx[s]]
-	xidx []int
-	// y0[t] corresponds to y[yidx[t]]
-	yidx []int
-	// number of times an ID appears in x and y, see [preprocess]
-	counts []int
-
-	nreps    int // number of distinct IDs in x
-	nanchors int // number of elements that appear exactly once in x and in y
-
-	scratch []int // backs x0, y0, xidx, yidx, and counts
+	x0       []int  // x[b.X0:b.X1] as IDs, excluding elements appearing only in x
+	y0       []int  // y[b.Y0:b.Y1] as IDs, excluding elements appearing only in y
+	xidx     []int  // x0[s] corresponds to x[xidx[s]]
+	yidx     []int  // y0[t] corresponds to y[yidx[t]]
+	counts   []byte // packed occurrence counts per ID (countXOnce..countAnchor)
+	nreps    int    // number of distinct IDs assigned to the indexed side
+	nanchors int    // number of elements appearing once in x and once in y
 }
 
-// newPreprocessed returns a preprocessed with empty x0 and xidx with capacity
-// n, empty y0 and yidx with capacity m, and counts with length n. Call
-// [preprocessed.release] when it's no longer needed.
+// newPreprocessed returns a preprocessed with empty x0 of capacity n, empty y0
+// and yidx of capacity m, and counts of length n. xidx is allocated later in
+// [preprocessed.filterX]. Call [preprocessed.release] when the result is no
+// longer needed.
 func newPreprocessed(n, m int) preprocessed {
-	var p preprocessed
-	p.scratch = pool.Ints.GetUncleared(3*n + 2*m)
-	b := p.scratch
-	p.x0, b = b[:0:n], b[n:]
-	p.xidx, b = b[:0:n], b[n:]
-	p.y0, b = b[:0:m], b[m:]
-	p.yidx, b = b[:0:m], b[m:]
-	p.counts = b[:n:n]
-	return p
+	return preprocessed{
+		x0:     pool.Ints.GetUncleared(n)[:0],
+		y0:     pool.Ints.GetUncleared(m)[:0],
+		yidx:   pool.Ints.GetUncleared(m)[:0],
+		counts: pool.Bytes.GetUncleared(n),
+	}
 }
 
-// release returns the memory of p to [pool.Ints]. p must not be used after
-// release.
-func (p *preprocessed) release() { pool.Ints.Put(p.scratch) }
+// release returns the slices of p to [pool.Ints] and [pool.Bytes]. p must not
+// be used after release.
+func (p *preprocessed) release() {
+	pool.Ints.Put(p.x0)
+	pool.Ints.Put(p.xidx)
+	pool.Ints.Put(p.y0)
+	pool.Ints.Put(p.yidx)
+	pool.Bytes.Put(p.counts)
+}
 
-// addX appends the ID of the next element of x to x0 and counts it.
+// addX appends the ID of the next element of x to x0 and updates its count.
 func (p *preprocessed) addX(id int) {
 	if id == p.nreps {
-		p.counts[id] = 1
+		p.counts[id] = countXOnce
 		p.nreps = id + 1
 	} else {
-		p.counts[id] = 2
+		p.counts[id] = countXMany
 	}
 	p.x0 = append(p.x0, id)
 }
 
 // addY appends the ID of y[j], which also appears in x, to y0 and j to yidx,
-// and counts it.
+// and updates its count.
 func (p *preprocessed) addY(id, j int) {
-	if c := p.counts[id]; c < 8 {
-		p.counts[id] = c + 4
-	}
+	countY(p.counts, id)
 	p.yidx = append(p.yidx, j)
 	p.y0 = append(p.y0, id)
 }
 
-// filterX removes the elements from x0 that don't appear in y, marks them as
-// deletions in rx, and appends the index in x of each remaining element to
-// xidx. It sets nanchors.
+// filterX removes elements from x0 that do not appear in y, marks them as
+// deletions in rx, records the original x index of each remaining element in
+// xidx, truncates counts to nreps, and sets nanchors.
 func (p *preprocessed) filterX(rx rvecs.Vec, smin int) {
 	counts := p.counts[:p.nreps]
 	p.counts = counts
+	x0 := p.x0
+	if len(x0) == 0 {
+		return
+	}
+	xidx := pool.Ints.GetUncleared(len(x0))
+	_ = xidx[len(x0)-1]
 	i := 0
-	for j, e := range p.x0 {
-		if c := counts[e]; c > 4 {
-			p.xidx = append(p.xidx, j+smin)
-			p.x0[i] = e
-			if c == 1+4 {
-				// Element appears exactly once in x (1) and y (4).
-				p.nanchors++
+	nanchors := 0
+	for j, e := range x0 {
+		if c := counts[e]; c > countYOnce {
+			xidx[i] = j + smin
+			x0[i] = e
+			if c == countAnchor {
+				nanchors++
 			}
 			i++
 		} else {
-			rx.Set(j + smin) // always an deletion
+			rx.Set(j + smin)
 		}
 	}
-	p.x0 = p.x0[:i]
+	p.x0 = x0[:i]
+	p.xidx = xidx[:i]
+	p.nanchors = nanchors
 }

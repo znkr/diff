@@ -99,6 +99,20 @@ func (l *Lines) Size(i, j int) int {
 	return l.b[j] - l.b[i]
 }
 
+// Raw returns the underlying input string and line boundary offsets slice.
+func (l *Lines) Raw() (mem.UnsafeString, []int) { return l.s, l.b }
+
+// CommonPrefixLines returns the number of consecutive complete lines at the
+// start of a and b that are identical. Both a and b must begin and end on line
+// boundaries.
+func CommonPrefixLines(a, b mem.UnsafeString) int {
+	p := commonPrefix(string(a), string(b))
+	if p.bytes > 0 && p.bytes == len(a) && p.bytes == len(b) && a[p.bytes-1] != '\n' {
+		return p.lines + 1
+	}
+	return p.lines
+}
+
 // extend computes the boundaries b[i:j+1] and all boundaries between them and
 // the computed ones.
 func (l *Lines) extend(i, j int) {

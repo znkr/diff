@@ -55,16 +55,16 @@ import (
 var blockPool pool.Slice[block.Block]
 
 // splitAtAnchors finds the longest common subsequence of unique anchors in
-// x[smin:smax] and y[tmin:tmax] (elements e with counts[e] == 1+4 occurring
-// once in x and once in y), extends each non-overlapping anchor backward and
-// forward into a maximal matching block, and returns the remaining active
-// blocks between them.
+// x[b.X0:b.X1] and y[b.Y0:b.Y1] (elements e with counts[e] == countAnchor
+// occurring once in x and once in y), extends each non-overlapping anchor
+// backward and forward into a maximal matching block, and returns the remaining
+// active blocks between them.
 //
 // The longest common subsequence algorithm is as described in Thomas G.
 // Szymanski, “A Special Case of the Maximal Common Subsequence Problem,”
 // Princeton TR #170 (January 1975), available at
 // https://research.swtch.com/tgs170.pdf.
-func splitAtAnchors(x, y []int, b block.Block, nanchors int, counts []int) []block.Block {
+func splitAtAnchors(x, y []int, b block.Block, nanchors int, counts []byte) []block.Block {
 	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 	if nanchors == 0 {
 		for smax > smin && tmax > tmin && x[smax-1] == y[tmax-1] {
@@ -98,13 +98,13 @@ func splitAtAnchors(x, y []int, b block.Block, nanchors int, counts []int) []blo
 	// The match of an anchor in x[smin:smax] can be outside y[tmin:tmax], so
 	// idx holds -1 for those anchors unless y[tmin:tmax] has their match.
 	for i, e := range x[smin:smax] {
-		if counts[e] == 1+4 {
+		if counts[e] == countAnchor {
 			idx[e] = -1
 			xi = append(xi, smin+i)
 		}
 	}
 	for i, e := range y[tmin:tmax] {
-		if counts[e] == 1+4 {
+		if counts[e] == countAnchor {
 			idx[e] = len(yi)
 			yi = append(yi, tmin+i)
 		}
