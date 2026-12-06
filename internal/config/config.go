@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package config provides shared configuration mechanisms for packages this
+// Package config provides shared configuration mechanisms for packages in this
 // module.
 //
 // This package is an implementation detail, the configuration surface for users
@@ -45,7 +45,7 @@ type Config struct {
 	// Diff algorithm mode.
 	Mode Mode
 
-	// If set, textdiff will apply ident heuristics.
+	// If set, textdiff applies indent heuristics.
 	IndentHeuristic bool
 
 	// Unified diff output configuration.
@@ -60,16 +60,13 @@ type Config struct {
 // Unified configures the output of textdiff.Unified, textdiff.AppendUnified
 // and textdiff.WriteUnified.
 type Unified struct {
-	// If not nil, the output starts with the file header "--- X" and "+++ Y".
-	Header *UnifiedHeaderConfig
+	// If HasHeader is true, the output starts with the file header
+	// "--- HeaderX" and "+++ HeaderY".
+	HasHeader        bool
+	HeaderX, HeaderY string
 
 	// Color escape sequences. The zero value disables colors.
 	Color ColorConfig
-}
-
-// UnifiedHeaderConfig holds the labels of the file header of a unified diff.
-type UnifiedHeaderConfig struct {
-	X, Y string
 }
 
 type ColorConfig struct {
@@ -87,8 +84,8 @@ var Default = Config{
 	ForceAnchoringHeuristic: false,
 }
 
-// Flag describes a single config entry. This is used to detect if
-// configurations are being set that are not
+// Flag describes a single config entry. This is used to detect if options are
+// passed to a function that does not support them.
 type Flag int
 
 const (
@@ -105,8 +102,14 @@ type Option func(*Config) Flag
 
 // FromOptions creates a configuration from a set of options.
 func FromOptions(opts []Option, allowed Flag) Config {
+	if len(opts) == 0 {
+		return Default
+	}
 	cfg := Default
 	for _, opt := range opts {
+		if opt == nil {
+			continue
+		}
 		flag := opt(&cfg)
 		if flag & ^allowed != 0 {
 			panic("Option " + printFlag(flag) + " not allowed here")

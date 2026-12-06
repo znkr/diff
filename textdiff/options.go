@@ -63,10 +63,8 @@ func IndentHeuristic() Option {
 // The output matches git's with core.quotePath set to false.
 func UnifiedHeader(x, y string) Option {
 	return func(c *config.Config) config.Flag {
-		if c.Unified == nil {
-			c.Unified = new(config.Unified)
-		}
-		c.Unified.Header = &config.UnifiedHeaderConfig{X: x, Y: y}
+		u := unifiedConfig(c)
+		u.HasHeader, u.HeaderX, u.HeaderY = true, x, y
 		return config.UnifiedHeader
 	}
 }
@@ -84,10 +82,8 @@ func UnifiedHeader(x, y string) Option {
 // [github.com/mattn/go-isatty]: https://pkg.go.dev/github.com/mattn/go-isatty
 func TerminalColors(opts ...color.Option) Option {
 	return func(c *config.Config) config.Flag {
-		if c.Unified == nil {
-			c.Unified = new(config.Unified)
-		}
-		c.Unified.Color = config.ColorConfig{
+		u := unifiedConfig(c)
+		u.Color = config.ColorConfig{
 			Reset:      "\033[m",
 			FileHeader: "\033[1m",  // Bold
 			HunkHeader: "\033[36m", // Cyan
@@ -96,8 +92,15 @@ func TerminalColors(opts ...color.Option) Option {
 			Insert:     "\033[32m", // Green
 		}
 		for _, opt := range opts {
-			opt(&c.Unified.Color)
+			opt(&u.Color)
 		}
 		return config.TerminalColors
 	}
+}
+
+func unifiedConfig(c *config.Config) *config.Unified {
+	if c.Unified == nil {
+		c.Unified = new(config.Unified)
+	}
+	return c.Unified
 }

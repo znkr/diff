@@ -94,11 +94,42 @@ func TestFromOptions(t *testing.T) {
 				IndentHeuristic: true,
 			},
 		},
+		{
+			name: "nil-options-ignored",
+			opts: []config.Option{
+				nil,
+				diff.Context(2),
+				nil,
+				diff.Minimal(),
+				nil,
+			},
+			want: config.Config{
+				Context:         2,
+				Mode:            config.ModeMinimal,
+				IndentHeuristic: config.Default.IndentHeuristic,
+			},
+		},
+		{
+			name: "unified-header-last-wins",
+			opts: []config.Option{
+				textdiff.UnifiedHeader("old1", "new1"),
+				textdiff.UnifiedHeader("old2", "new2"),
+			},
+			want: config.Config{
+				Context: config.Default.Context,
+				Mode:    config.Default.Mode,
+				Unified: &config.Unified{
+					HasHeader: true,
+					HeaderX:   "old2",
+					HeaderY:   "new2",
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := config.FromOptions(tt.opts, config.Context|config.Minimal|config.IndentHeuristic)
+			got := config.FromOptions(tt.opts, config.Context|config.Minimal|config.IndentHeuristic|config.UnifiedHeader)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("FromOptions(...) result are different [-want,+got]:\n%s", diff)
 			}
