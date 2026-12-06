@@ -103934,7 +103934,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	case OpAMD64XORQconst:
  		return rewriteValueAMD64_OpAMD64XORQconst_0(v)
  	case OpAMD64XORQconstmodify:
-@@ -1161,40 +1161,23 @@
+@@ -1161,41 +1161,24 @@
  	// result: (ADCQconst x [c] carry)
  	for {
  		carry := v.Args[2]
@@ -103967,7 +103967,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(carry)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADCQ (MOVQconst [c]) x carry)
 -	// cond: is32Bit(c)
 -	// result: (ADCQconst x [c] carry)
@@ -103987,11 +103988,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(carry)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADCQ x y (FlagEQ))
  	// result: (ADDQcarry x y)
-@@ -1236,78 +1219,46 @@
+ 	for {
+@@ -1236,534 +1219,296 @@
  	// result: (ADDLconst [c] x)
  	for {
  		_ = v.Args[1]
@@ -104016,7 +104017,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL (MOVLconst [c]) x)
 -	// result: (ADDLconst [c] x)
 -	for {
@@ -104030,8 +104032,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL (SHLLconst x [c]) (SHRLconst x [d]))
  	// cond: d==32-c
  	// result: (ROLLconst x [c])
@@ -104074,7 +104075,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL (SHRLconst x [d]) (SHLLconst x [c]))
 -	// cond: d==32-c
 -	// result: (ROLLconst x [c])
@@ -104098,11 +104100,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL <t> (SHLLconst x [c]) (SHRWconst x [d]))
  	// cond: d==16-c && c < 16 && t.Size() == 2
-@@ -1315,49 +1266,27 @@
+ 	// result: (ROLWconst x [c])
  	for {
  		t := v.Type
  		_ = v.Args[1]
@@ -104143,7 +104144,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL <t> (SHRWconst x [d]) (SHLLconst x [c]))
 -	// cond: d==16-c && c < 16 && t.Size() == 2
 -	// result: (ROLWconst x [c])
@@ -104168,11 +104170,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL <t> (SHLLconst x [c]) (SHRBconst x [d]))
  	// cond: d==8-c && c < 8 && t.Size() == 1
-@@ -1365,405 +1294,221 @@
+ 	// result: (ROLBconst x [c])
  	for {
  		t := v.Type
  		_ = v.Args[1]
@@ -104213,7 +104214,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL <t> (SHRBconst x [d]) (SHLLconst x [c]))
 -	// cond: d==8-c && c < 8 && t.Size() == 1
 -	// result: (ROLBconst x [c])
@@ -104238,8 +104240,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL x (SHLLconst [3] y))
  	// result: (LEAL8 x y)
  	for {
@@ -104309,7 +104310,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL (SHLLconst [2] y) x)
 -	// result: (LEAL4 x y)
 -	for {
@@ -104323,8 +104325,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL x (SHLLconst [1] y))
  	// result: (LEAL2 x y)
  	for {
@@ -104350,7 +104351,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL (SHLLconst [1] y) x)
 -	// result: (LEAL2 x y)
 -	for {
@@ -104364,8 +104366,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL x (ADDL y y))
  	// result: (LEAL2 x y)
  	for {
@@ -104397,7 +104398,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL (ADDL y y) x)
 -	// result: (LEAL2 x y)
 -	for {
@@ -104414,8 +104416,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL x (ADDL x y))
  	// result: (LEAL2 y x)
  	for {
@@ -104454,13 +104455,28 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
 -	// match: (ADDL x (ADDL y x))
 -	// result: (LEAL2 y x)
--	for {
--		_ = v.Args[1]
++	// match: (ADDL (ADDLconst [c] x) y)
++	// result: (LEAL1 [c] x y)
+ 	for {
+ 		_ = v.Args[1]
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64ADDL {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			v_0 := v.Args[_i0]
++			if v_0.Op != OpAMD64ADDLconst {
++				continue
++			}
++			c := v_0.AuxInt
++			x := v_0.Args[0]
++			y := v.Args[1^_i0]
++			v.reset(OpAMD64LEAL1)
++			v.AuxInt = c
++			v.AddArg(x)
++			v.AddArg(y)
++			return true
+ 		}
 -		_ = v_1.Args[1]
 -		y := v_1.Args[0]
 -		if x != v_1.Args[1] {
@@ -104505,13 +104521,14 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(y)
 -		v.AddArg(x)
 -		return true
--	}
--	return false
--}
++		break
+ 	}
+ 	return false
+ }
 -func rewriteValueAMD64_OpAMD64ADDL_20(v *Value) bool {
- 	// match: (ADDL (ADDLconst [c] x) y)
- 	// result: (LEAL1 [c] x y)
- 	for {
+-	// match: (ADDL (ADDLconst [c] x) y)
+-	// result: (LEAL1 [c] x y)
+-	for {
 -		y := v.Args[1]
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64ADDLconst {
@@ -104528,25 +104545,12 @@ func rewriteBlockAMD64(b *Block) bool {
 -	// match: (ADDL y (ADDLconst [c] x))
 -	// result: (LEAL1 [c] x y)
 -	for {
- 		_ = v.Args[1]
+-		_ = v.Args[1]
 -		y := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64ADDLconst {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			v_0 := v.Args[_i0]
-+			if v_0.Op != OpAMD64ADDLconst {
-+				continue
-+			}
-+			c := v_0.AuxInt
-+			x := v_0.Args[0]
-+			y := v.Args[1^_i0]
-+			v.reset(OpAMD64LEAL1)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			v.AddArg(y)
-+			return true
- 		}
+-		}
 -		c := v_1.AuxInt
 -		x := v_1.Args[0]
 -		v.reset(OpAMD64LEAL1)
@@ -104554,10 +104558,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
-+	return false
-+}
+-	}
 +func rewriteValueAMD64_OpAMD64ADDL_10(v *Value) bool {
  	// match: (ADDL x (LEAL [c] {s} y))
  	// cond: x.Op != OpSB && y.Op != OpSB
@@ -104599,7 +104600,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL (LEAL [c] {s} y) x)
 -	// cond: x.Op != OpSB && y.Op != OpSB
 -	// result: (LEAL1 [c] {s} x y)
@@ -104621,8 +104623,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL x (NEGL y))
  	// result: (SUBL x y)
  	for {
@@ -104648,7 +104649,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDL (NEGL y) x)
 -	// result: (SUBL x y)
 -	for {
@@ -104662,8 +104664,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDL x l:(MOVLload [off] {sym} ptr mem))
  	// cond: canMergeLoadClobber(v, l, x) && clobber(l)
  	// result: (ADDLload x [off] {sym} ptr mem)
@@ -104736,7 +104737,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -2162,441 +1907,243 @@
+@@ -2162,442 +1907,244 @@
  	// result: (ADDQconst [c] x)
  	for {
  		_ = v.Args[1]
@@ -104767,7 +104768,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDQ (MOVQconst [c]) x)
 -	// cond: is32Bit(c)
 -	// result: (ADDQconst [c] x)
@@ -104785,8 +104787,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDQ (SHLQconst x [c]) (SHRQconst x [d]))
  	// cond: d==64-c
  	// result: (ROLQconst x [c])
@@ -104829,7 +104830,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDQ (SHRQconst x [d]) (SHLQconst x [c]))
 -	// cond: d==64-c
 -	// result: (ROLQconst x [c])
@@ -104853,8 +104855,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDQ x (SHLQconst [3] y))
  	// result: (LEAQ8 x y)
  	for {
@@ -104880,7 +104881,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDQ (SHLQconst [3] y) x)
 -	// result: (LEAQ8 x y)
 -	for {
@@ -104894,8 +104896,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDQ x (SHLQconst [2] y))
  	// result: (LEAQ4 x y)
  	for {
@@ -104921,7 +104922,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDQ (SHLQconst [2] y) x)
 -	// result: (LEAQ4 x y)
 -	for {
@@ -104935,8 +104937,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDQ x (SHLQconst [1] y))
  	// result: (LEAQ2 x y)
  	for {
@@ -105012,7 +105013,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDQ (ADDQ y y) x)
 -	// result: (LEAQ2 x y)
 -	for {
@@ -105029,8 +105031,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDQ x (ADDQ x y))
  	// result: (LEAQ2 y x)
  	for {
@@ -105065,7 +105066,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(y)
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDQ x (ADDQ y x))
 -	// result: (LEAQ2 y x)
 -	for {
@@ -105119,8 +105121,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(y)
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ADDQ (ADDQconst [c] x) y)
  	// result: (LEAQ1 [c] x y)
  	for {
@@ -105260,7 +105261,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDQ (NEGQ y) x)
 -	// result: (SUBQ x y)
 -	for {
@@ -105274,8 +105276,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
 +	return false
 +}
 +func rewriteValueAMD64_OpAMD64ADDQ_10(v *Value) bool {
@@ -105323,7 +105324,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(ptr)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ADDQ l:(MOVQload [off] {sym} ptr mem) x)
 -	// cond: canMergeLoadClobber(v, l, x) && clobber(l)
 -	// result: (ADDQload x [off] {sym} ptr mem)
@@ -105347,10 +105349,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(ptr)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	return false
  }
+ func rewriteValueAMD64_OpAMD64ADDQcarry_0(v *Value) bool {
 @@ -2606,37 +2153,22 @@
  	// result: (ADDQconstcarry x [c])
  	for {
@@ -105359,21 +105361,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64MOVQconst {
-+				continue
-+			}
-+			c := v_1.AuxInt
-+			if !(is32Bit(c)) {
-+				continue
-+			}
-+			v.reset(OpAMD64ADDQconstcarry)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			return true
- 		}
+-		}
 -		c := v_1.AuxInt
 -		if !(is32Bit(c)) {
 -			break
@@ -105395,7 +105383,21 @@ func rewriteBlockAMD64(b *Block) bool {
 -		c := v_0.AuxInt
 -		if !(is32Bit(c)) {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64MOVQconst {
++				continue
++			}
++			c := v_1.AuxInt
++			if !(is32Bit(c)) {
++				continue
++			}
++			v.reset(OpAMD64ADDQconstcarry)
++			v.AuxInt = c
++			v.AddArg(x)
++			return true
+ 		}
 -		v.reset(OpAMD64ADDQconstcarry)
 -		v.AuxInt = c
 -		v.AddArg(x)
@@ -105546,7 +105548,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -3299,113 +2789,68 @@
+@@ -3299,114 +2789,69 @@
  	// match: (ANDL (NOTL (SHLL (MOVLconst [1]) y)) x)
  	// result: (BTRL x y)
  	for {
@@ -105577,15 +105579,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64NOTL {
 -			break
--		}
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64SHLL {
--			break
--		}
--		y := v_1_0.Args[1]
--		v_1_0_0 := v_1_0.Args[0]
--		if v_1_0_0.Op != OpAMD64MOVLconst || v_1_0_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64NOTL {
@@ -105606,6 +105599,15 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64SHLL {
+-			break
+-		}
+-		y := v_1_0.Args[1]
+-		v_1_0_0 := v_1_0.Args[0]
+-		if v_1_0_0.Op != OpAMD64MOVLconst || v_1_0_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTRL)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -105613,9 +105615,9 @@ func rewriteBlockAMD64(b *Block) bool {
 +		break
  	}
  	// match: (ANDL (MOVLconst [c]) x)
--	// cond: isUint32PowerOfTwo(^c) && uint64(^c) >= 128
--	// result: (BTRLconst [log2uint32(^c)] x)
--	for {
+ 	// cond: isUint32PowerOfTwo(^c) && uint64(^c) >= 128
+ 	// result: (BTRLconst [log2uint32(^c)] x)
+ 	for {
 -		x := v.Args[1]
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64MOVLconst {
@@ -105631,9 +105633,9 @@ func rewriteBlockAMD64(b *Block) bool {
 -		return true
 -	}
 -	// match: (ANDL x (MOVLconst [c]))
- 	// cond: isUint32PowerOfTwo(^c) && uint64(^c) >= 128
- 	// result: (BTRLconst [log2uint32(^c)] x)
- 	for {
+-	// cond: isUint32PowerOfTwo(^c) && uint64(^c) >= 128
+-	// result: (BTRLconst [log2uint32(^c)] x)
+-	for {
  		_ = v.Args[1]
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
@@ -105689,7 +105691,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ANDL (MOVLconst [c]) x)
 -	// result: (ANDLconst [c] x)
 -	for {
@@ -105703,10 +105706,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ANDL x x)
  	// result: x
+ 	for {
 @@ -3424,49 +2869,28 @@
  	// result: (ANDLload x [off] {sym} ptr mem)
  	for {
@@ -105778,7 +105781,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -3766,121 +3190,72 @@
+@@ -3766,122 +3190,73 @@
  	// match: (ANDQ (NOTQ (SHLQ (MOVQconst [1]) y)) x)
  	// result: (BTRQ x y)
  	for {
@@ -105845,9 +105848,9 @@ func rewriteBlockAMD64(b *Block) bool {
 +		break
  	}
  	// match: (ANDQ (MOVQconst [c]) x)
--	// cond: isUint64PowerOfTwo(^c) && uint64(^c) >= 128
--	// result: (BTRQconst [log2(^c)] x)
--	for {
+ 	// cond: isUint64PowerOfTwo(^c) && uint64(^c) >= 128
+ 	// result: (BTRQconst [log2(^c)] x)
+ 	for {
 -		x := v.Args[1]
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64MOVQconst {
@@ -105863,9 +105866,9 @@ func rewriteBlockAMD64(b *Block) bool {
 -		return true
 -	}
 -	// match: (ANDQ x (MOVQconst [c]))
- 	// cond: isUint64PowerOfTwo(^c) && uint64(^c) >= 128
- 	// result: (BTRQconst [log2(^c)] x)
- 	for {
+-	// cond: isUint64PowerOfTwo(^c) && uint64(^c) >= 128
+-	// result: (BTRQconst [log2(^c)] x)
+-	for {
  		_ = v.Args[1]
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
@@ -105928,7 +105931,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ANDQ (MOVQconst [c]) x)
 -	// cond: is32Bit(c)
 -	// result: (ANDQconst [c] x)
@@ -105946,10 +105950,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (ANDQ x x)
  	// result: x
+ 	for {
 @@ -3899,49 +3274,28 @@
  	// result: (ANDQload x [off] {sym} ptr mem)
  	for {
@@ -106021,7 +106025,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -10208,39 +9562,21 @@
+@@ -10208,40 +9562,22 @@
  		if v_0.Op != OpAMD64ADDL {
  			break
  		}
@@ -106049,7 +106053,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (LEAL [c] {s} (ADDL y x))
 -	// cond: x.Op != OpSB && y.Op != OpSB
 -	// result: (LEAL1 [c] {s} x y)
@@ -106071,10 +106076,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	return false
  }
+ func rewriteValueAMD64_OpAMD64LEAL1_0(v *Value) bool {
 @@ -10251,46 +9587,26 @@
  	for {
  		c := v.AuxInt
@@ -106107,11 +106112,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64ADDLconst {
 -			break
--		}
--		d := v_1.AuxInt
--		x := v_1.Args[0]
--		if !(is32Bit(c+d) && x.Op != OpSB) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64ADDLconst {
@@ -106130,6 +106130,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		d := v_1.AuxInt
+-		x := v_1.Args[0]
+-		if !(is32Bit(c+d) && x.Op != OpSB) {
+-			break
+-		}
 -		v.reset(OpAMD64LEAL1)
 -		v.AuxInt = c + d
 -		v.Aux = s
@@ -106140,7 +106145,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	// match: (LEAL1 [c] {s} x (SHLLconst [1] y))
  	// result: (LEAL2 [c] {s} x y)
-@@ -10298,36 +9614,21 @@
+@@ -10298,110 +9614,65 @@
  		c := v.AuxInt
  		s := v.Aux
  		_ = v.Args[1]
@@ -106169,7 +106174,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (LEAL1 [c] {s} (SHLLconst [1] y) x)
 -	// result: (LEAL2 [c] {s} x y)
 -	for {
@@ -106187,11 +106193,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (LEAL1 [c] {s} x (SHLLconst [2] y))
  	// result: (LEAL4 [c] {s} x y)
-@@ -10335,36 +9636,21 @@
+ 	for {
  		c := v.AuxInt
  		s := v.Aux
  		_ = v.Args[1]
@@ -106220,7 +106225,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (LEAL1 [c] {s} (SHLLconst [2] y) x)
 -	// result: (LEAL4 [c] {s} x y)
 -	for {
@@ -106238,11 +106244,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (LEAL1 [c] {s} x (SHLLconst [3] y))
  	// result: (LEAL8 [c] {s} x y)
-@@ -10372,36 +9658,21 @@
+ 	for {
  		c := v.AuxInt
  		s := v.Aux
  		_ = v.Args[1]
@@ -106250,20 +106255,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLLconst || v_1.AuxInt != 3 {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64SHLLconst || v_1.AuxInt != 3 {
-+				continue
-+			}
-+			y := v_1.Args[0]
-+			v.reset(OpAMD64LEAL8)
-+			v.AuxInt = c
-+			v.Aux = s
-+			v.AddArg(x)
-+			v.AddArg(y)
-+			return true
- 		}
+-		}
 -		y := v_1.Args[0]
 -		v.reset(OpAMD64LEAL8)
 -		v.AuxInt = c
@@ -106281,7 +106273,20 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64SHLLconst || v_0.AuxInt != 3 {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64SHLLconst || v_1.AuxInt != 3 {
++				continue
++			}
++			y := v_1.Args[0]
++			v.reset(OpAMD64LEAL8)
++			v.AuxInt = c
++			v.Aux = s
++			v.AddArg(x)
++			v.AddArg(y)
++			return true
+ 		}
 -		y := v_0.Args[0]
 -		v.reset(OpAMD64LEAL8)
 -		v.AuxInt = c
@@ -106379,11 +106384,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64ADDQconst {
 -			break
--		}
--		d := v_1.AuxInt
--		x := v_1.Args[0]
--		if !(is32Bit(c+d) && x.Op != OpSB) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64ADDQconst {
@@ -106402,6 +106402,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		d := v_1.AuxInt
+-		x := v_1.Args[0]
+-		if !(is32Bit(c+d) && x.Op != OpSB) {
+-			break
+-		}
 -		v.reset(OpAMD64LEAQ1)
 -		v.AuxInt = c + d
 -		v.Aux = s
@@ -106412,7 +106417,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	// match: (LEAQ1 [c] {s} x (SHLQconst [1] y))
  	// result: (LEAQ2 [c] {s} x y)
-@@ -10852,36 +10085,21 @@
+@@ -10852,159 +10085,93 @@
  		c := v.AuxInt
  		s := v.Aux
  		_ = v.Args[1]
@@ -106441,7 +106446,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (LEAQ1 [c] {s} (SHLQconst [1] y) x)
 -	// result: (LEAQ2 [c] {s} x y)
 -	for {
@@ -106459,11 +106465,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (LEAQ1 [c] {s} x (SHLQconst [2] y))
  	// result: (LEAQ4 [c] {s} x y)
-@@ -10889,36 +10107,21 @@
+ 	for {
  		c := v.AuxInt
  		s := v.Aux
  		_ = v.Args[1]
@@ -106492,7 +106497,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (LEAQ1 [c] {s} (SHLQconst [2] y) x)
 -	// result: (LEAQ4 [c] {s} x y)
 -	for {
@@ -106510,11 +106516,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (LEAQ1 [c] {s} x (SHLQconst [3] y))
  	// result: (LEAQ8 [c] {s} x y)
-@@ -10926,36 +10129,21 @@
+ 	for {
  		c := v.AuxInt
  		s := v.Aux
  		_ = v.Args[1]
@@ -106543,7 +106548,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (LEAQ1 [c] {s} (SHLQconst [3] y) x)
 -	// result: (LEAQ8 [c] {s} x y)
 -	for {
@@ -106561,11 +106567,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
  	// match: (LEAQ1 [off1] {sym1} (LEAQ [off2] {sym2} x) y)
  	// cond: is32Bit(off1+off2) && canMergeSym(sym1, sym2) && x.Op != OpSB
-@@ -10963,48 +10151,27 @@
+ 	// result: (LEAQ1 [off1+off2] {mergeSym(sym1,sym2)} x y)
  	for {
  		off1 := v.AuxInt
  		sym1 := v.Aux
@@ -106633,7 +106638,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -11801,42 +10968,22 @@
+@@ -11801,43 +10968,23 @@
  		if v_0.Op != OpAMD64ADDQ {
  			break
  		}
@@ -106663,7 +106668,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVBload [off] {sym} (ADDQ idx ptr) mem)
 -	// cond: ptr.Op != OpSB
 -	// result: (MOVBloadidx1 [off] {sym} ptr idx mem)
@@ -106687,11 +106693,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVBload [off1] {sym1} (LEAL [off2] {sym2} base) mem)
  	// cond: canMergeSym(sym1, sym2) && is32Bit(off1+off2)
-@@ -11910,48 +11057,26 @@
+ 	// result: (MOVBload [off1+off2] {mergeSym(sym1,sym2)} base mem)
+@@ -11910,49 +11057,27 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -106730,7 +106736,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVBloadidx1 [c] {sym} idx (ADDQconst [d] ptr) mem)
 -	// cond: is32Bit(c+d)
 -	// result: (MOVBloadidx1 [c+d] {sym} ptr idx mem)
@@ -106755,11 +106762,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVBloadidx1 [c] {sym} ptr (ADDQconst [d] idx) mem)
  	// cond: is32Bit(c+d)
-@@ -11960,48 +11085,26 @@
+ 	// result: (MOVBloadidx1 [c+d] {sym} ptr idx mem)
+@@ -11960,49 +11085,27 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -106798,7 +106805,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVBloadidx1 [c] {sym} (ADDQconst [d] idx) ptr mem)
 -	// cond: is32Bit(c+d)
 -	// result: (MOVBloadidx1 [c+d] {sym} ptr idx mem)
@@ -106823,10 +106831,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVBloadidx1 [i] {s} p (MOVQconst [c]) mem)
  	// cond: is32Bit(i+c)
+ 	// result: (MOVBload [i+c] {s} p mem)
 @@ -12010,44 +11113,24 @@
  		i := v.AuxInt
  		s := v.Aux
@@ -106998,7 +107006,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	// match: (MOVBstore [off1] {sym1} (LEAL [off2] {sym2} base) val mem)
  	// cond: canMergeSym(sym1, sym2) && is32Bit(off1+off2)
  	// result: (MOVBstore [off1+off2] {mergeSym(sym1,sym2)} base val mem)
-@@ -14373,42 +13433,22 @@
+@@ -14373,43 +13433,23 @@
  		if v_0.Op != OpAMD64ADDQ {
  			break
  		}
@@ -107028,7 +107036,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVLload [off] {sym} (ADDQ idx ptr) mem)
 -	// cond: ptr.Op != OpSB
 -	// result: (MOVLloadidx1 [off] {sym} ptr idx mem)
@@ -107052,10 +107061,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVLload [off1] {sym1} (LEAL [off2] {sym2} base) mem)
  	// cond: canMergeSym(sym1, sym2) && is32Bit(off1+off2)
+ 	// result: (MOVLload [off1+off2] {mergeSym(sym1,sym2)} base mem)
 @@ -14457,11 +13497,6 @@
  		v.AddArg(mem)
  		return true
@@ -107080,7 +107089,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	// match: (MOVLload [off] {sym} (SB) _)
  	// cond: symIsRO(sym)
  	// result: (MOVQconst [int64(read32(sym, off, config.BigEndian))])
-@@ -14506,39 +13546,22 @@
+@@ -14506,80 +13546,46 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -107111,7 +107120,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVLloadidx1 [c] {sym} (SHLQconst [2] idx) ptr mem)
 -	// result: (MOVLloadidx4 [c] {sym} ptr idx mem)
 -	for {
@@ -107131,11 +107141,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVLloadidx1 [c] {sym} ptr (SHLQconst [3] idx) mem)
  	// result: (MOVLloadidx8 [c] {sym} ptr idx mem)
-@@ -14546,39 +13569,22 @@
+ 	for {
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -107166,7 +107175,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVLloadidx1 [c] {sym} (SHLQconst [3] idx) ptr mem)
 -	// result: (MOVLloadidx8 [c] {sym} ptr idx mem)
 -	for {
@@ -107186,11 +107196,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVLloadidx1 [c] {sym} (ADDQconst [d] ptr) idx mem)
  	// cond: is32Bit(c+d)
-@@ -14587,48 +13593,26 @@
+ 	// result: (MOVLloadidx1 [c+d] {sym} ptr idx mem)
+@@ -14587,49 +13593,27 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -107229,7 +107239,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVLloadidx1 [c] {sym} idx (ADDQconst [d] ptr) mem)
 -	// cond: is32Bit(c+d)
 -	// result: (MOVLloadidx1 [c+d] {sym} ptr idx mem)
@@ -107254,11 +107265,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVLloadidx1 [c] {sym} ptr (ADDQconst [d] idx) mem)
  	// cond: is32Bit(c+d)
-@@ -14637,48 +13621,26 @@
+ 	// result: (MOVLloadidx1 [c+d] {sym} ptr idx mem)
+@@ -14637,49 +13621,27 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -107297,7 +107308,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVLloadidx1 [c] {sym} (ADDQconst [d] idx) ptr mem)
 -	// cond: is32Bit(c+d)
 -	// result: (MOVLloadidx1 [c+d] {sym} ptr idx mem)
@@ -107322,10 +107334,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVLloadidx1 [i] {s} p (MOVQconst [c]) mem)
  	// cond: is32Bit(i+c)
+ 	// result: (MOVLload [i+c] {s} p mem)
 @@ -14687,44 +13649,24 @@
  		i := v.AuxInt
  		s := v.Aux
@@ -107584,10 +107596,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
@@ -107609,6 +107617,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ANDLmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -107658,10 +107670,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
@@ -107683,6 +107691,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ORLmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -107732,10 +107744,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
@@ -107757,6 +107765,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64XORLmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -107797,7 +107809,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	// match: (MOVQload [off] {sym} ptr (MOVQstore [off2] {sym2} ptr2 x _))
  	// cond: sym == sym2 && off == off2 && isSamePtr(ptr, ptr2)
  	// result: x
-@@ -17204,42 +16034,22 @@
+@@ -17204,43 +16034,23 @@
  		if v_0.Op != OpAMD64ADDQ {
  			break
  		}
@@ -107827,7 +107839,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVQload [off] {sym} (ADDQ idx ptr) mem)
 -	// cond: ptr.Op != OpSB
 -	// result: (MOVQloadidx1 [off] {sym} ptr idx mem)
@@ -107851,10 +107864,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVQload [off1] {sym1} (LEAL [off2] {sym2} base) mem)
  	// cond: canMergeSym(sym1, sym2) && is32Bit(off1+off2)
+ 	// result: (MOVQload [off1+off2] {mergeSym(sym1,sym2)} base mem)
 @@ -17308,11 +16118,6 @@
  		v.AddArg(val)
  		return true
@@ -107867,7 +107880,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	// match: (MOVQload [off] {sym} (SB) _)
  	// cond: symIsRO(sym)
  	// result: (MOVQconst [int64(read64(sym, off, config.BigEndian))])
-@@ -17337,39 +16142,22 @@
+@@ -17337,40 +16142,23 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -107898,7 +107911,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVQloadidx1 [c] {sym} (SHLQconst [3] idx) ptr mem)
 -	// result: (MOVQloadidx8 [c] {sym} ptr idx mem)
 -	for {
@@ -107918,11 +107932,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVQloadidx1 [c] {sym} (ADDQconst [d] ptr) idx mem)
  	// cond: is32Bit(c+d)
-@@ -17378,48 +16166,26 @@
+ 	// result: (MOVQloadidx1 [c+d] {sym} ptr idx mem)
+@@ -17378,49 +16166,27 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -107961,7 +107975,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVQloadidx1 [c] {sym} idx (ADDQconst [d] ptr) mem)
 -	// cond: is32Bit(c+d)
 -	// result: (MOVQloadidx1 [c+d] {sym} ptr idx mem)
@@ -107986,11 +108001,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVQloadidx1 [c] {sym} ptr (ADDQconst [d] idx) mem)
  	// cond: is32Bit(c+d)
-@@ -17428,48 +16194,26 @@
+ 	// result: (MOVQloadidx1 [c+d] {sym} ptr idx mem)
+@@ -17428,49 +16194,27 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -108029,7 +108044,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVQloadidx1 [c] {sym} (ADDQconst [d] idx) ptr mem)
 -	// cond: is32Bit(c+d)
 -	// result: (MOVQloadidx1 [c+d] {sym} ptr idx mem)
@@ -108054,10 +108070,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVQloadidx1 [i] {s} p (MOVQconst [c]) mem)
  	// cond: is32Bit(i+c)
+ 	// result: (MOVQload [i+c] {s} p mem)
 @@ -17478,44 +16222,24 @@
  		i := v.AuxInt
  		s := v.Aux
@@ -108242,10 +108258,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
@@ -108267,6 +108279,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ADDQmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -108316,10 +108332,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
@@ -108341,6 +108353,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ANDQmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -108390,10 +108406,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
@@ -108415,6 +108427,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ORQmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -108468,10 +108484,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
@@ -108493,6 +108505,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64XORQmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -108768,7 +108784,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	// match: (MOVSSstore [off] {sym} ptr (MOVLi2f val) mem)
  	// result: (MOVLstore [off] {sym} ptr val mem)
-@@ -20941,42 +19464,22 @@
+@@ -20941,43 +19464,23 @@
  		if v_0.Op != OpAMD64ADDQ {
  			break
  		}
@@ -108798,7 +108814,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVWload [off] {sym} (ADDQ idx ptr) mem)
 -	// cond: ptr.Op != OpSB
 -	// result: (MOVWloadidx1 [off] {sym} ptr idx mem)
@@ -108822,11 +108839,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVWload [off1] {sym1} (LEAL [off2] {sym2} base) mem)
  	// cond: canMergeSym(sym1, sym2) && is32Bit(off1+off2)
-@@ -21049,39 +19552,22 @@
+ 	// result: (MOVWload [off1+off2] {mergeSym(sym1,sym2)} base mem)
+@@ -21049,40 +19552,23 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -108857,7 +108874,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVWloadidx1 [c] {sym} (SHLQconst [1] idx) ptr mem)
 -	// result: (MOVWloadidx2 [c] {sym} ptr idx mem)
 -	for {
@@ -108877,11 +108895,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVWloadidx1 [c] {sym} (ADDQconst [d] ptr) idx mem)
  	// cond: is32Bit(c+d)
-@@ -21090,48 +19576,26 @@
+ 	// result: (MOVWloadidx1 [c+d] {sym} ptr idx mem)
+@@ -21090,49 +19576,27 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -108920,7 +108938,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVWloadidx1 [c] {sym} idx (ADDQconst [d] ptr) mem)
 -	// cond: is32Bit(c+d)
 -	// result: (MOVWloadidx1 [c+d] {sym} ptr idx mem)
@@ -108945,11 +108964,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVWloadidx1 [c] {sym} ptr (ADDQconst [d] idx) mem)
  	// cond: is32Bit(c+d)
-@@ -21140,48 +19604,26 @@
+ 	// result: (MOVWloadidx1 [c+d] {sym} ptr idx mem)
+@@ -21140,49 +19604,27 @@
  		c := v.AuxInt
  		sym := v.Aux
  		mem := v.Args[2]
@@ -108988,7 +109007,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVWloadidx1 [c] {sym} (ADDQconst [d] idx) ptr mem)
 -	// cond: is32Bit(c+d)
 -	// result: (MOVWloadidx1 [c+d] {sym} ptr idx mem)
@@ -109013,10 +109033,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(idx)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
  	// match: (MOVWloadidx1 [i] {s} p (MOVQconst [c]) mem)
  	// cond: is32Bit(i+c)
+ 	// result: (MOVWload [i+c] {s} p mem)
 @@ -21190,44 +19632,24 @@
  		i := v.AuxInt
  		s := v.Aux
@@ -109426,11 +109446,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLL {
 -			break
--		}
--		y := v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64MOVLconst || v_1_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64SHLL {
@@ -109447,6 +109462,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		y := v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64MOVLconst || v_1_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTSL)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -109454,9 +109474,9 @@ func rewriteBlockAMD64(b *Block) bool {
 +		break
  	}
  	// match: (ORL (MOVLconst [c]) x)
--	// cond: isUint32PowerOfTwo(c) && uint64(c) >= 128
--	// result: (BTSLconst [log2uint32(c)] x)
--	for {
+ 	// cond: isUint32PowerOfTwo(c) && uint64(c) >= 128
+ 	// result: (BTSLconst [log2uint32(c)] x)
+ 	for {
 -		x := v.Args[1]
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64MOVLconst {
@@ -109472,9 +109492,9 @@ func rewriteBlockAMD64(b *Block) bool {
 -		return true
 -	}
 -	// match: (ORL x (MOVLconst [c]))
- 	// cond: isUint32PowerOfTwo(c) && uint64(c) >= 128
- 	// result: (BTSLconst [log2uint32(c)] x)
- 	for {
+-	// cond: isUint32PowerOfTwo(c) && uint64(c) >= 128
+-	// result: (BTSLconst [log2uint32(c)] x)
+-	for {
  		_ = v.Args[1]
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
@@ -109513,7 +109533,18 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVLconst {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64MOVLconst {
++				continue
++			}
++			c := v_1.AuxInt
++			v.reset(OpAMD64ORLconst)
++			v.AuxInt = c
++			v.AddArg(x)
++			return true
+ 		}
 -		c := v_1.AuxInt
 -		v.reset(OpAMD64ORLconst)
 -		v.AuxInt = c
@@ -109527,18 +109558,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64MOVLconst {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64MOVLconst {
-+				continue
-+			}
-+			c := v_1.AuxInt
-+			v.reset(OpAMD64ORLconst)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			return true
- 		}
+-		}
 -		c := v_0.AuxInt
 -		v.reset(OpAMD64ORLconst)
 -		v.AuxInt = c
@@ -110550,7 +110570,57 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64SHRL {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			v_0 := v.Args[_i0]
++			if v_0.Op != OpAMD64SHRL {
++				continue
++			}
++			y := v_0.Args[1]
++			x := v_0.Args[0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64ANDL {
++				continue
++			}
++			_ = v_1.Args[1]
++			for _i1 := 0; _i1 <= 1; _i1++ {
++				v_1_0 := v_1.Args[_i1]
++				if v_1_0.Op != OpAMD64SHLL {
++					continue
++				}
++				_ = v_1_0.Args[1]
++				if x != v_1_0.Args[0] {
++					continue
++				}
++				v_1_0_1 := v_1_0.Args[1]
++				if v_1_0_1.Op != OpAMD64NEGL || y != v_1_0_1.Args[0] {
++					continue
++				}
++				v_1_1 := v_1.Args[1^_i1]
++				if v_1_1.Op != OpAMD64SBBLcarrymask {
++					continue
++				}
++				v_1_1_0 := v_1_1.Args[0]
++				if v_1_1_0.Op != OpAMD64CMPLconst || v_1_1_0.AuxInt != 32 {
++					continue
++				}
++				v_1_1_0_0 := v_1_1_0.Args[0]
++				if v_1_1_0_0.Op != OpAMD64NEGL {
++					continue
++				}
++				v_1_1_0_0_0 := v_1_1_0_0.Args[0]
++				if v_1_1_0_0_0.Op != OpAMD64ADDLconst || v_1_1_0_0_0.AuxInt != -32 {
++					continue
++				}
++				v_1_1_0_0_0_0 := v_1_1_0_0_0.Args[0]
++				if v_1_1_0_0_0_0.Op != OpAMD64ANDLconst || v_1_1_0_0_0_0.AuxInt != 31 || y != v_1_1_0_0_0_0.Args[0] {
++					continue
++				}
++				v.reset(OpAMD64RORL)
++				v.AddArg(x)
++				v.AddArg(y)
++				return true
++			}
+ 		}
 -		y := v_0.Args[1]
 -		x := v_0.Args[0]
 -		v_1 := v.Args[1]
@@ -110594,7 +110664,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
--	}
++		break
+ 	}
 -	// match: (ORL (SHRL x y) (ANDL (SBBLcarrymask (CMPLconst (NEGL (ADDLconst (ANDLconst y [31]) [-32])) [32])) (SHLL x (NEGL y))))
 -	// result: (RORL x y)
 -	for {
@@ -110747,63 +110818,12 @@ func rewriteBlockAMD64(b *Block) bool {
 -		_ = v_1.Args[1]
 -		if x != v_1.Args[0] || y != v_1.Args[1] {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			v_0 := v.Args[_i0]
-+			if v_0.Op != OpAMD64SHRL {
-+				continue
-+			}
-+			y := v_0.Args[1]
-+			x := v_0.Args[0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64ANDL {
-+				continue
-+			}
-+			_ = v_1.Args[1]
-+			for _i1 := 0; _i1 <= 1; _i1++ {
-+				v_1_0 := v_1.Args[_i1]
-+				if v_1_0.Op != OpAMD64SHLL {
-+					continue
-+				}
-+				_ = v_1_0.Args[1]
-+				if x != v_1_0.Args[0] {
-+					continue
-+				}
-+				v_1_0_1 := v_1_0.Args[1]
-+				if v_1_0_1.Op != OpAMD64NEGL || y != v_1_0_1.Args[0] {
-+					continue
-+				}
-+				v_1_1 := v_1.Args[1^_i1]
-+				if v_1_1.Op != OpAMD64SBBLcarrymask {
-+					continue
-+				}
-+				v_1_1_0 := v_1_1.Args[0]
-+				if v_1_1_0.Op != OpAMD64CMPLconst || v_1_1_0.AuxInt != 32 {
-+					continue
-+				}
-+				v_1_1_0_0 := v_1_1_0.Args[0]
-+				if v_1_1_0_0.Op != OpAMD64NEGL {
-+					continue
-+				}
-+				v_1_1_0_0_0 := v_1_1_0_0.Args[0]
-+				if v_1_1_0_0_0.Op != OpAMD64ADDLconst || v_1_1_0_0_0.AuxInt != -32 {
-+					continue
-+				}
-+				v_1_1_0_0_0_0 := v_1_1_0_0_0.Args[0]
-+				if v_1_1_0_0_0_0.Op != OpAMD64ANDLconst || v_1_1_0_0_0_0.AuxInt != 31 || y != v_1_1_0_0_0_0.Args[0] {
-+					continue
-+				}
-+				v.reset(OpAMD64RORL)
-+				v.AddArg(x)
-+				v.AddArg(y)
-+				return true
-+			}
- 		}
+-		}
 -		v.reset(OpAMD64RORL)
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
+-	}
 +	return false
 +}
 +func rewriteValueAMD64_OpAMD64ORL_10(v *Value) bool {
@@ -112617,18 +112637,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		x0 := v.Args[0]
 -		if x0.Op != OpAMD64MOVBload {
 -			break
--		}
--		i0 := x0.AuxInt
--		s := x0.Aux
--		mem := x0.Args[1]
--		p := x0.Args[0]
--		sh := v.Args[1]
--		if sh.Op != OpAMD64SHLLconst || sh.AuxInt != 8 {
--			break
--		}
--		x1 := sh.Args[0]
--		if x1.Op != OpAMD64MOVBload {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			x0 := v.Args[_i0]
 +			if x0.Op != OpAMD64MOVBload {
@@ -112664,6 +112672,18 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v0.AddArg(mem)
 +			return true
  		}
+-		i0 := x0.AuxInt
+-		s := x0.Aux
+-		mem := x0.Args[1]
+-		p := x0.Args[0]
+-		sh := v.Args[1]
+-		if sh.Op != OpAMD64SHLLconst || sh.AuxInt != 8 {
+-			break
+-		}
+-		x1 := sh.Args[0]
+-		if x1.Op != OpAMD64MOVBload {
+-			break
+-		}
 -		i1 := x1.AuxInt
 -		if x1.Aux != s {
 -			break
@@ -117486,11 +117506,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLQ {
 -			break
--		}
--		y := v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64MOVQconst || v_1_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64SHLQ {
@@ -117507,6 +117522,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		y := v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64MOVQconst || v_1_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTSQ)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -117540,10 +117560,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1.AuxInt
--		if !(isUint64PowerOfTwo(c) && uint64(c) >= 128) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64MOVQconst {
@@ -117559,6 +117575,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(x)
 +			return true
  		}
+-		c := v_1.AuxInt
+-		if !(isUint64PowerOfTwo(c) && uint64(c) >= 128) {
+-			break
+-		}
 -		v.reset(OpAMD64BTSQconst)
 -		v.AuxInt = log2(c)
 -		v.AddArg(x)
@@ -117574,7 +117594,21 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64MOVQconst {
++				continue
++			}
++			c := v_1.AuxInt
++			if !(is32Bit(c)) {
++				continue
++			}
++			v.reset(OpAMD64ORQconst)
++			v.AuxInt = c
++			v.AddArg(x)
++			return true
+ 		}
 -		c := v_1.AuxInt
 -		if !(is32Bit(c)) {
 -			break
@@ -117596,21 +117630,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		c := v_0.AuxInt
 -		if !(is32Bit(c)) {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64MOVQconst {
-+				continue
-+			}
-+			c := v_1.AuxInt
-+			if !(is32Bit(c)) {
-+				continue
-+			}
-+			v.reset(OpAMD64ORQconst)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			return true
- 		}
+-		}
 -		v.reset(OpAMD64ORQconst)
 -		v.AuxInt = c
 -		v.AddArg(x)
@@ -118746,18 +118766,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		x0 := v.Args[0]
 -		if x0.Op != OpAMD64MOVBload {
 -			break
--		}
--		i0 := x0.AuxInt
--		s := x0.Aux
--		mem := x0.Args[1]
--		p := x0.Args[0]
--		sh := v.Args[1]
--		if sh.Op != OpAMD64SHLQconst || sh.AuxInt != 8 {
--			break
--		}
--		x1 := sh.Args[0]
--		if x1.Op != OpAMD64MOVBload {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			x0 := v.Args[_i0]
 +			if x0.Op != OpAMD64MOVBload {
@@ -118793,6 +118801,18 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v0.AddArg(mem)
 +			return true
  		}
+-		i0 := x0.AuxInt
+-		s := x0.Aux
+-		mem := x0.Args[1]
+-		p := x0.Args[0]
+-		sh := v.Args[1]
+-		if sh.Op != OpAMD64SHLQconst || sh.AuxInt != 8 {
+-			break
+-		}
+-		x1 := sh.Args[0]
+-		if x1.Op != OpAMD64MOVBload {
+-			break
+-		}
 -		i1 := x1.AuxInt
 -		if x1.Aux != s {
 -			break
@@ -122800,14 +122820,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		x1 := v.Args[0]
 -		if x1.Op != OpAMD64MOVBload {
 -			break
--		}
--		i1 := x1.AuxInt
--		s := x1.Aux
--		mem := x1.Args[1]
--		p := x1.Args[0]
--		sh := v.Args[1]
--		if sh.Op != OpAMD64SHLQconst || sh.AuxInt != 8 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			x1 := v.Args[_i0]
 +			if x1.Op != OpAMD64MOVBload {
@@ -122846,6 +122858,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v0.AddArg(v1)
 +			return true
  		}
+-		i1 := x1.AuxInt
+-		s := x1.Aux
+-		mem := x1.Args[1]
+-		p := x1.Args[0]
+-		sh := v.Args[1]
+-		if sh.Op != OpAMD64SHLQconst || sh.AuxInt != 8 {
+-			break
+-		}
 -		x0 := sh.Args[0]
 -		if x0.Op != OpAMD64MOVBload {
 -			break
@@ -127654,10 +127674,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0_1 := v_0.Args[1]
 -		if v_0_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_0_1.AuxInt
--		if !(isUint64PowerOfTwo(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0_0 := v_0.Args[_i0]
 +			if v_0_0.Op != OpAMD64MOVQconst {
@@ -127675,6 +127691,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		c := v_0_1.AuxInt
+-		if !(isUint64PowerOfTwo(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = log2(c)
@@ -127733,14 +127753,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHLQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHLQconst || z1.AuxInt != 63 {
@@ -127762,6 +127774,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 63
@@ -127809,14 +127829,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 31 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
@@ -127838,6 +127850,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 31 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 31
@@ -127885,14 +127905,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -127914,6 +127926,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 0
@@ -128038,10 +128058,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -128059,6 +128075,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 63
@@ -128107,10 +128127,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
@@ -128128,6 +128144,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTLconst, types.TypeFlags)
 -		v0.AuxInt = 31
@@ -128343,10 +128363,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1_1 := v_1.Args[1]
 -		if v_1_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1_1.AuxInt
--		if !(isUint64PowerOfTwo(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_1_0 := v_1.Args[_i0]
 +			if v_1_0.Op != OpAMD64MOVQconst {
@@ -128368,6 +128384,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		c := v_1_1.AuxInt
+-		if !(isUint64PowerOfTwo(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -128530,14 +128550,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRLconst || z1_0.AuxInt != 31 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
@@ -128563,6 +128575,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRLconst || z1_0.AuxInt != 31 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -128622,14 +128642,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -128655,6 +128667,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -128808,10 +128828,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -128833,6 +128849,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -128894,10 +128914,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
@@ -128919,6 +128935,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -129110,10 +129130,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0_1 := v_0.Args[1]
 -		if v_0_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_0_1.AuxInt
--		if !(isUint64PowerOfTwo(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0_0 := v_0.Args[_i0]
 +			if v_0_0.Op != OpAMD64MOVQconst {
@@ -129131,6 +129147,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		c := v_0_1.AuxInt
+-		if !(isUint64PowerOfTwo(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = log2(c)
@@ -129189,14 +129209,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHLQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHLQconst || z1.AuxInt != 63 {
@@ -129218,6 +129230,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 63
@@ -129265,14 +129285,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 31 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
@@ -129294,6 +129306,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 31 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 31
@@ -129341,14 +129361,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -129370,6 +129382,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 0
@@ -129494,10 +129514,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -129515,6 +129531,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 63
@@ -129563,10 +129583,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
@@ -129584,6 +129600,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTLconst, types.TypeFlags)
 -		v0.AuxInt = 31
@@ -129799,10 +129819,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1_1 := v_1.Args[1]
 -		if v_1_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1_1.AuxInt
--		if !(isUint64PowerOfTwo(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_1_0 := v_1.Args[_i0]
 +			if v_1_0.Op != OpAMD64MOVQconst {
@@ -129824,6 +129840,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		c := v_1_1.AuxInt
+-		if !(isUint64PowerOfTwo(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -129986,14 +130006,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRLconst || z1_0.AuxInt != 31 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
@@ -130019,6 +130031,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRLconst || z1_0.AuxInt != 31 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -130078,14 +130098,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -130111,6 +130123,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -130264,10 +130284,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -130289,6 +130305,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -130350,10 +130370,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
@@ -130375,6 +130391,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -130668,10 +130688,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1.AuxInt
--		if !(is32Bit(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64MOVQconst {
@@ -130687,6 +130703,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(x)
 +			return true
  		}
+-		c := v_1.AuxInt
+-		if !(is32Bit(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64TESTQconst)
 -		v.AuxInt = c
 -		v.AddArg(x)
@@ -130891,7 +130911,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -49107,153 +33967,91 @@
+@@ -49107,257 +33967,148 @@
  	// match: (XORL (SHLL (MOVLconst [1]) y) x)
  	// result: (BTCL x y)
  	for {
@@ -130918,11 +130938,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLL {
 -			break
--		}
--		y := v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64MOVLconst || v_1_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64SHLL {
@@ -130939,6 +130954,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		y := v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64MOVLconst || v_1_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTCL)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -130946,9 +130966,9 @@ func rewriteBlockAMD64(b *Block) bool {
 +		break
  	}
  	// match: (XORL (MOVLconst [c]) x)
--	// cond: isUint32PowerOfTwo(c) && uint64(c) >= 128
--	// result: (BTCLconst [log2uint32(c)] x)
--	for {
+ 	// cond: isUint32PowerOfTwo(c) && uint64(c) >= 128
+ 	// result: (BTCLconst [log2uint32(c)] x)
+ 	for {
 -		x := v.Args[1]
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64MOVLconst {
@@ -130964,9 +130984,9 @@ func rewriteBlockAMD64(b *Block) bool {
 -		return true
 -	}
 -	// match: (XORL x (MOVLconst [c]))
- 	// cond: isUint32PowerOfTwo(c) && uint64(c) >= 128
- 	// result: (BTCLconst [log2uint32(c)] x)
- 	for {
+-	// cond: isUint32PowerOfTwo(c) && uint64(c) >= 128
+-	// result: (BTCLconst [log2uint32(c)] x)
+-	for {
  		_ = v.Args[1]
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
@@ -131005,20 +131025,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVLconst {
 -			break
--		}
--		c := v_1.AuxInt
--		v.reset(OpAMD64XORLconst)
--		v.AuxInt = c
--		v.AddArg(x)
--		return true
--	}
--	// match: (XORL (MOVLconst [c]) x)
--	// result: (XORLconst [c] x)
--	for {
--		x := v.Args[1]
--		v_0 := v.Args[0]
--		if v_0.Op != OpAMD64MOVLconst {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			x := v.Args[_i0]
 +			v_1 := v.Args[1^_i0]
@@ -131031,13 +131037,27 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(x)
 +			return true
  		}
--		c := v_0.AuxInt
+-		c := v_1.AuxInt
 -		v.reset(OpAMD64XORLconst)
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
 +		break
  	}
+-	// match: (XORL (MOVLconst [c]) x)
+-	// result: (XORLconst [c] x)
+-	for {
+-		x := v.Args[1]
+-		v_0 := v.Args[0]
+-		if v_0.Op != OpAMD64MOVLconst {
+-			break
+-		}
+-		c := v_0.AuxInt
+-		v.reset(OpAMD64XORLconst)
+-		v.AuxInt = c
+-		v.AddArg(x)
+-		return true
+-	}
  	// match: (XORL (SHLLconst x [c]) (SHRLconst x [d]))
  	// cond: d==32-c
  	// result: (ROLLconst x [c])
@@ -131080,7 +131100,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (XORL (SHRLconst x [d]) (SHLLconst x [c]))
 -	// cond: d==32-c
 -	// result: (ROLLconst x [c])
@@ -131104,11 +131125,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (XORL <t> (SHLLconst x [c]) (SHRWconst x [d]))
  	// cond: d==16-c && c < 16 && t.Size() == 2
-@@ -49261,102 +34059,55 @@
+ 	// result: (ROLWconst x [c])
  	for {
  		t := v.Type
  		_ = v.Args[1]
@@ -131222,7 +131242,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (XORL <t> (SHRBconst x [d]) (SHLLconst x [c]))
 -	// cond: d==8-c && c < 8 && t.Size() == 1
 -	// result: (ROLBconst x [c])
@@ -131247,10 +131268,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (XORL x x)
  	// result: (MOVLconst [0])
+ 	for {
 @@ -49374,49 +34125,28 @@
  	// result: (XORLload x [off] {sym} ptr mem)
  	for {
@@ -131322,7 +131343,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -49835,161 +34565,95 @@
+@@ -49835,162 +34565,96 @@
  	// match: (XORQ (SHLQ (MOVQconst [1]) y) x)
  	// result: (BTCQ x y)
  	for {
@@ -131349,11 +131370,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLQ {
 -			break
--		}
--		y := v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64MOVQconst || v_1_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64SHLQ {
@@ -131370,6 +131386,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		y := v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64MOVQconst || v_1_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTCQ)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -131403,10 +131424,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1.AuxInt
--		if !(isUint64PowerOfTwo(c) && uint64(c) >= 128) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64MOVQconst {
@@ -131422,6 +131439,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(x)
 +			return true
  		}
+-		c := v_1.AuxInt
+-		if !(isUint64PowerOfTwo(c) && uint64(c) >= 128) {
+-			break
+-		}
 -		v.reset(OpAMD64BTCQconst)
 -		v.AuxInt = log2(c)
 -		v.AddArg(x)
@@ -131436,28 +131457,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
--			break
--		}
--		c := v_1.AuxInt
--		if !(is32Bit(c)) {
--			break
--		}
--		v.reset(OpAMD64XORQconst)
--		v.AuxInt = c
--		v.AddArg(x)
--		return true
--	}
--	// match: (XORQ (MOVQconst [c]) x)
--	// cond: is32Bit(c)
--	// result: (XORQconst [c] x)
--	for {
--		x := v.Args[1]
--		v_0 := v.Args[0]
--		if v_0.Op != OpAMD64MOVQconst {
--			break
--		}
--		c := v_0.AuxInt
--		if !(is32Bit(c)) {
 -			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			x := v.Args[_i0]
@@ -131474,12 +131473,34 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(x)
 +			return true
  		}
+-		c := v_1.AuxInt
+-		if !(is32Bit(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64XORQconst)
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
 +		break
  	}
+-	// match: (XORQ (MOVQconst [c]) x)
+-	// cond: is32Bit(c)
+-	// result: (XORQconst [c] x)
+-	for {
+-		x := v.Args[1]
+-		v_0 := v.Args[0]
+-		if v_0.Op != OpAMD64MOVQconst {
+-			break
+-		}
+-		c := v_0.AuxInt
+-		if !(is32Bit(c)) {
+-			break
+-		}
+-		v.reset(OpAMD64XORQconst)
+-		v.AuxInt = c
+-		v.AddArg(x)
+-		return true
+-	}
  	// match: (XORQ (SHLQconst x [c]) (SHRQconst x [d]))
  	// cond: d==64-c
  	// result: (ROLQconst x [c])
@@ -131522,7 +131543,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
--	}
++		break
+ 	}
 -	// match: (XORQ (SHRQconst x [d]) (SHLQconst x [c]))
 -	// cond: d==64-c
 -	// result: (ROLQconst x [c])
@@ -131546,10 +131568,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AuxInt = c
 -		v.AddArg(x)
 -		return true
-+		break
- 	}
+-	}
  	// match: (XORQ x x)
  	// result: (MOVQconst [0])
+ 	for {
 @@ -50007,52 +34671,28 @@
  	// result: (XORQload x [off] {sym} ptr mem)
  	for {
@@ -133420,13 +133442,28 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
 -	// match: (ADDL x (ADDL y x))
 -	// result: (LEAL2 y x)
--	for {
--		_ = v.Args[1]
++	// match: (ADDL (ADDLconst [c] x) y)
++	// result: (LEAL1 [c] x y)
+ 	for {
+ 		_ = v.Args[1]
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64ADDL {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			v_0 := v.Args[_i0]
++			if v_0.Op != OpAMD64ADDLconst {
++				continue
++			}
++			c := v_0.AuxInt
++			x := v_0.Args[0]
++			y := v.Args[1^_i0]
++			v.reset(OpAMD64LEAL1)
++			v.AuxInt = c
++			v.AddArg(x)
++			v.AddArg(y)
++			return true
+ 		}
 -		_ = v_1.Args[1]
 -		y := v_1.Args[0]
 -		if x != v_1.Args[1] {
@@ -133471,12 +133508,13 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(y)
 -		v.AddArg(x)
 -		return true
--	}
--	return false
--}
++		break
+ 	}
+ 	return false
+ }
 -func rewriteValueAMD64_OpAMD64ADDL_20(v *Value) bool {
- 	// match: (ADDL (ADDLconst [c] x) y)
- 	// result: (LEAL1 [c] x y)
+-	// match: (ADDL (ADDLconst [c] x) y)
+-	// result: (LEAL1 [c] x y)
 -	for {
 -		y := v.Args[1]
 -		v_0 := v.Args[0]
@@ -133493,26 +133531,13 @@ func rewriteBlockAMD64(b *Block) bool {
 -	}
 -	// match: (ADDL y (ADDLconst [c] x))
 -	// result: (LEAL1 [c] x y)
- 	for {
- 		_ = v.Args[1]
+-	for {
+-		_ = v.Args[1]
 -		y := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64ADDLconst {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			v_0 := v.Args[_i0]
-+			if v_0.Op != OpAMD64ADDLconst {
-+				continue
-+			}
-+			c := v_0.AuxInt
-+			x := v_0.Args[0]
-+			y := v.Args[1^_i0]
-+			v.reset(OpAMD64LEAL1)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			v.AddArg(y)
-+			return true
- 		}
+-		}
 -		c := v_1.AuxInt
 -		x := v_1.Args[0]
 -		v.reset(OpAMD64LEAL1)
@@ -133520,10 +133545,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(x)
 -		v.AddArg(y)
 -		return true
-+		break
- 	}
-+	return false
-+}
+-	}
 +func rewriteValueAMD64_OpAMD64ADDL_10(v *Value) bool {
  	// match: (ADDL x (LEAL [c] {s} y))
  	// cond: x.Op != OpSB && y.Op != OpSB
@@ -134325,21 +134347,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64MOVQconst {
-+				continue
-+			}
-+			c := v_1.AuxInt
-+			if !(is32Bit(c)) {
-+				continue
-+			}
-+			v.reset(OpAMD64ADDQconstcarry)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			return true
- 		}
+-		}
 -		c := v_1.AuxInt
 -		if !(is32Bit(c)) {
 -			break
@@ -134361,7 +134369,21 @@ func rewriteBlockAMD64(b *Block) bool {
 -		c := v_0.AuxInt
 -		if !(is32Bit(c)) {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64MOVQconst {
++				continue
++			}
++			c := v_1.AuxInt
++			if !(is32Bit(c)) {
++				continue
++			}
++			v.reset(OpAMD64ADDQconstcarry)
++			v.AuxInt = c
++			v.AddArg(x)
++			return true
+ 		}
 -		v.reset(OpAMD64ADDQconstcarry)
 -		v.AuxInt = c
 -		v.AddArg(x)
@@ -134544,15 +134566,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64NOTL {
 -			break
--		}
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64SHLL {
--			break
--		}
--		y := v_1_0.Args[1]
--		v_1_0_0 := v_1_0.Args[0]
--		if v_1_0_0.Op != OpAMD64MOVLconst || v_1_0_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64NOTL {
@@ -134573,6 +134586,15 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64SHLL {
+-			break
+-		}
+-		y := v_1_0.Args[1]
+-		v_1_0_0 := v_1_0.Args[0]
+-		if v_1_0_0.Op != OpAMD64MOVLconst || v_1_0_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTRL)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -135078,11 +135100,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64ADDLconst {
 -			break
--		}
--		d := v_1.AuxInt
--		x := v_1.Args[0]
--		if !(is32Bit(c+d) && x.Op != OpSB) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64ADDLconst {
@@ -135101,6 +135118,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		d := v_1.AuxInt
+-		x := v_1.Args[0]
+-		if !(is32Bit(c+d) && x.Op != OpSB) {
+-			break
+-		}
 -		v.reset(OpAMD64LEAL1)
 -		v.AuxInt = c + d
 -		v.Aux = s
@@ -135221,20 +135243,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLLconst || v_1.AuxInt != 3 {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64SHLLconst || v_1.AuxInt != 3 {
-+				continue
-+			}
-+			y := v_1.Args[0]
-+			v.reset(OpAMD64LEAL8)
-+			v.AuxInt = c
-+			v.Aux = s
-+			v.AddArg(x)
-+			v.AddArg(y)
-+			return true
- 		}
+-		}
 -		y := v_1.Args[0]
 -		v.reset(OpAMD64LEAL8)
 -		v.AuxInt = c
@@ -135252,7 +135261,20 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64SHLLconst || v_0.AuxInt != 3 {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64SHLLconst || v_1.AuxInt != 3 {
++				continue
++			}
++			y := v_1.Args[0]
++			v.reset(OpAMD64LEAL8)
++			v.AuxInt = c
++			v.Aux = s
++			v.AddArg(x)
++			v.AddArg(y)
++			return true
+ 		}
 -		y := v_0.Args[0]
 -		v.reset(OpAMD64LEAL8)
 -		v.AuxInt = c
@@ -135353,11 +135375,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64ADDQconst {
 -			break
--		}
--		d := v_1.AuxInt
--		x := v_1.Args[0]
--		if !(is32Bit(c+d) && x.Op != OpSB) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64ADDQconst {
@@ -135376,6 +135393,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		d := v_1.AuxInt
+-		x := v_1.Args[0]
+-		if !(is32Bit(c+d) && x.Op != OpSB) {
+-			break
+-		}
 -		v.reset(OpAMD64LEAQ1)
 -		v.AuxInt = c + d
 -		v.Aux = s
@@ -136566,10 +136588,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
@@ -136591,6 +136609,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ANDLmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -136643,10 +136665,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
@@ -136668,6 +136686,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ORLmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -136720,10 +136742,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVLload || l.AuxInt != off || l.Aux != sym {
@@ -136745,6 +136763,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64XORLmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -137236,10 +137258,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
@@ -137261,6 +137279,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ADDQmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -137316,10 +137338,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
@@ -137341,6 +137359,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ANDQmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -137393,10 +137415,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
@@ -137418,6 +137436,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64ORQmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -137473,10 +137495,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		l := y.Args[1]
 -		if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
 -			break
--		}
--		_ = l.Args[1]
--		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			l := y.Args[_i0]
 +			if l.Op != OpAMD64MOVQload || l.AuxInt != off || l.Aux != sym {
@@ -137498,6 +137516,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		_ = l.Args[1]
+-		if ptr != l.Args[0] || mem != l.Args[1] || !(y.Uses == 1 && l.Uses == 1 && clobber(y) && clobber(l)) {
+-			break
+-		}
 -		v.reset(OpAMD64XORQmodify)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -138432,11 +138454,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLL {
 -			break
--		}
--		y := v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64MOVLconst || v_1_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64SHLL {
@@ -138453,6 +138470,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		y := v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64MOVLconst || v_1_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTSL)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -138519,7 +138541,18 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVLconst {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64MOVLconst {
++				continue
++			}
++			c := v_1.AuxInt
++			v.reset(OpAMD64ORLconst)
++			v.AuxInt = c
++			v.AddArg(x)
++			return true
+ 		}
 -		c := v_1.AuxInt
 -		v.reset(OpAMD64ORLconst)
 -		v.AuxInt = c
@@ -138533,18 +138566,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64MOVLconst {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64MOVLconst {
-+				continue
-+			}
-+			c := v_1.AuxInt
-+			v.reset(OpAMD64ORLconst)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			return true
- 		}
+-		}
 -		c := v_0.AuxInt
 -		v.reset(OpAMD64ORLconst)
 -		v.AuxInt = c
@@ -139556,7 +139578,57 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64SHRL {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			v_0 := v.Args[_i0]
++			if v_0.Op != OpAMD64SHRL {
++				continue
++			}
++			y := v_0.Args[1]
++			x := v_0.Args[0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64ANDL {
++				continue
++			}
++			_ = v_1.Args[1]
++			for _i1 := 0; _i1 <= 1; _i1++ {
++				v_1_0 := v_1.Args[_i1]
++				if v_1_0.Op != OpAMD64SHLL {
++					continue
++				}
++				_ = v_1_0.Args[1]
++				if x != v_1_0.Args[0] {
++					continue
++				}
++				v_1_0_1 := v_1_0.Args[1]
++				if v_1_0_1.Op != OpAMD64NEGL || y != v_1_0_1.Args[0] {
++					continue
++				}
++				v_1_1 := v_1.Args[1^_i1]
++				if v_1_1.Op != OpAMD64SBBLcarrymask {
++					continue
++				}
++				v_1_1_0 := v_1_1.Args[0]
++				if v_1_1_0.Op != OpAMD64CMPLconst || v_1_1_0.AuxInt != 32 {
++					continue
++				}
++				v_1_1_0_0 := v_1_1_0.Args[0]
++				if v_1_1_0_0.Op != OpAMD64NEGL {
++					continue
++				}
++				v_1_1_0_0_0 := v_1_1_0_0.Args[0]
++				if v_1_1_0_0_0.Op != OpAMD64ADDLconst || v_1_1_0_0_0.AuxInt != -32 {
++					continue
++				}
++				v_1_1_0_0_0_0 := v_1_1_0_0_0.Args[0]
++				if v_1_1_0_0_0_0.Op != OpAMD64ANDLconst || v_1_1_0_0_0_0.AuxInt != 31 || y != v_1_1_0_0_0_0.Args[0] {
++					continue
++				}
++				v.reset(OpAMD64RORL)
++				v.AddArg(x)
++				v.AddArg(y)
++				return true
++			}
+ 		}
 -		y := v_0.Args[1]
 -		x := v_0.Args[0]
 -		v_1 := v.Args[1]
@@ -139753,57 +139825,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		_ = v_1.Args[1]
 -		if x != v_1.Args[0] || y != v_1.Args[1] {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			v_0 := v.Args[_i0]
-+			if v_0.Op != OpAMD64SHRL {
-+				continue
-+			}
-+			y := v_0.Args[1]
-+			x := v_0.Args[0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64ANDL {
-+				continue
-+			}
-+			_ = v_1.Args[1]
-+			for _i1 := 0; _i1 <= 1; _i1++ {
-+				v_1_0 := v_1.Args[_i1]
-+				if v_1_0.Op != OpAMD64SHLL {
-+					continue
-+				}
-+				_ = v_1_0.Args[1]
-+				if x != v_1_0.Args[0] {
-+					continue
-+				}
-+				v_1_0_1 := v_1_0.Args[1]
-+				if v_1_0_1.Op != OpAMD64NEGL || y != v_1_0_1.Args[0] {
-+					continue
-+				}
-+				v_1_1 := v_1.Args[1^_i1]
-+				if v_1_1.Op != OpAMD64SBBLcarrymask {
-+					continue
-+				}
-+				v_1_1_0 := v_1_1.Args[0]
-+				if v_1_1_0.Op != OpAMD64CMPLconst || v_1_1_0.AuxInt != 32 {
-+					continue
-+				}
-+				v_1_1_0_0 := v_1_1_0.Args[0]
-+				if v_1_1_0_0.Op != OpAMD64NEGL {
-+					continue
-+				}
-+				v_1_1_0_0_0 := v_1_1_0_0.Args[0]
-+				if v_1_1_0_0_0.Op != OpAMD64ADDLconst || v_1_1_0_0_0.AuxInt != -32 {
-+					continue
-+				}
-+				v_1_1_0_0_0_0 := v_1_1_0_0_0.Args[0]
-+				if v_1_1_0_0_0_0.Op != OpAMD64ANDLconst || v_1_1_0_0_0_0.AuxInt != 31 || y != v_1_1_0_0_0_0.Args[0] {
-+					continue
-+				}
-+				v.reset(OpAMD64RORL)
-+				v.AddArg(x)
-+				v.AddArg(y)
-+				return true
-+			}
- 		}
+-		}
 -		v.reset(OpAMD64RORL)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -141623,18 +141645,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		x0 := v.Args[0]
 -		if x0.Op != OpAMD64MOVBload {
 -			break
--		}
--		i0 := x0.AuxInt
--		s := x0.Aux
--		mem := x0.Args[1]
--		p := x0.Args[0]
--		sh := v.Args[1]
--		if sh.Op != OpAMD64SHLLconst || sh.AuxInt != 8 {
--			break
--		}
--		x1 := sh.Args[0]
--		if x1.Op != OpAMD64MOVBload {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			x0 := v.Args[_i0]
 +			if x0.Op != OpAMD64MOVBload {
@@ -141670,6 +141680,18 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v0.AddArg(mem)
 +			return true
  		}
+-		i0 := x0.AuxInt
+-		s := x0.Aux
+-		mem := x0.Args[1]
+-		p := x0.Args[0]
+-		sh := v.Args[1]
+-		if sh.Op != OpAMD64SHLLconst || sh.AuxInt != 8 {
+-			break
+-		}
+-		x1 := sh.Args[0]
+-		if x1.Op != OpAMD64MOVBload {
+-			break
+-		}
 -		i1 := x1.AuxInt
 -		if x1.Aux != s {
 -			break
@@ -146492,11 +146514,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLQ {
 -			break
--		}
--		y := v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64MOVQconst || v_1_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64SHLQ {
@@ -146513,6 +146530,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		y := v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64MOVQconst || v_1_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTSQ)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -146546,10 +146568,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1.AuxInt
--		if !(isUint64PowerOfTwo(c) && uint64(c) >= 128) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64MOVQconst {
@@ -146565,6 +146583,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(x)
 +			return true
  		}
+-		c := v_1.AuxInt
+-		if !(isUint64PowerOfTwo(c) && uint64(c) >= 128) {
+-			break
+-		}
 -		v.reset(OpAMD64BTSQconst)
 -		v.AuxInt = log2(c)
 -		v.AddArg(x)
@@ -146580,7 +146602,21 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64MOVQconst {
++				continue
++			}
++			c := v_1.AuxInt
++			if !(is32Bit(c)) {
++				continue
++			}
++			v.reset(OpAMD64ORQconst)
++			v.AuxInt = c
++			v.AddArg(x)
++			return true
+ 		}
 -		c := v_1.AuxInt
 -		if !(is32Bit(c)) {
 -			break
@@ -146602,21 +146638,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		c := v_0.AuxInt
 -		if !(is32Bit(c)) {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64MOVQconst {
-+				continue
-+			}
-+			c := v_1.AuxInt
-+			if !(is32Bit(c)) {
-+				continue
-+			}
-+			v.reset(OpAMD64ORQconst)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			return true
- 		}
+-		}
 -		v.reset(OpAMD64ORQconst)
 -		v.AuxInt = c
 -		v.AddArg(x)
@@ -147752,18 +147774,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		x0 := v.Args[0]
 -		if x0.Op != OpAMD64MOVBload {
 -			break
--		}
--		i0 := x0.AuxInt
--		s := x0.Aux
--		mem := x0.Args[1]
--		p := x0.Args[0]
--		sh := v.Args[1]
--		if sh.Op != OpAMD64SHLQconst || sh.AuxInt != 8 {
--			break
--		}
--		x1 := sh.Args[0]
--		if x1.Op != OpAMD64MOVBload {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			x0 := v.Args[_i0]
 +			if x0.Op != OpAMD64MOVBload {
@@ -147799,6 +147809,18 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v0.AddArg(mem)
 +			return true
  		}
+-		i0 := x0.AuxInt
+-		s := x0.Aux
+-		mem := x0.Args[1]
+-		p := x0.Args[0]
+-		sh := v.Args[1]
+-		if sh.Op != OpAMD64SHLQconst || sh.AuxInt != 8 {
+-			break
+-		}
+-		x1 := sh.Args[0]
+-		if x1.Op != OpAMD64MOVBload {
+-			break
+-		}
 -		i1 := x1.AuxInt
 -		if x1.Aux != s {
 -			break
@@ -151806,14 +151828,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		x1 := v.Args[0]
 -		if x1.Op != OpAMD64MOVBload {
 -			break
--		}
--		i1 := x1.AuxInt
--		s := x1.Aux
--		mem := x1.Args[1]
--		p := x1.Args[0]
--		sh := v.Args[1]
--		if sh.Op != OpAMD64SHLQconst || sh.AuxInt != 8 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			x1 := v.Args[_i0]
 +			if x1.Op != OpAMD64MOVBload {
@@ -151852,6 +151866,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v0.AddArg(v1)
 +			return true
  		}
+-		i1 := x1.AuxInt
+-		s := x1.Aux
+-		mem := x1.Args[1]
+-		p := x1.Args[0]
+-		sh := v.Args[1]
+-		if sh.Op != OpAMD64SHLQconst || sh.AuxInt != 8 {
+-			break
+-		}
 -		x0 := sh.Args[0]
 -		if x0.Op != OpAMD64MOVBload {
 -			break
@@ -156671,10 +156693,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0_1 := v_0.Args[1]
 -		if v_0_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_0_1.AuxInt
--		if !(isUint64PowerOfTwo(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0_0 := v_0.Args[_i0]
 +			if v_0_0.Op != OpAMD64MOVQconst {
@@ -156692,6 +156710,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		c := v_0_1.AuxInt
+-		if !(isUint64PowerOfTwo(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = log2(c)
@@ -156751,14 +156773,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHLQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHLQconst || z1.AuxInt != 63 {
@@ -156780,6 +156794,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 63
@@ -156829,14 +156851,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 31 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
@@ -156858,6 +156872,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 31 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 31
@@ -156907,14 +156929,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -156936,6 +156950,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 0
@@ -157063,10 +157085,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -157084,6 +157102,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 63
@@ -157133,10 +157155,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
@@ -157154,6 +157172,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAE)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTLconst, types.TypeFlags)
 -		v0.AuxInt = 31
@@ -157383,10 +157405,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1_1 := v_1.Args[1]
 -		if v_1_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1_1.AuxInt
--		if !(isUint64PowerOfTwo(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_1_0 := v_1.Args[_i0]
 +			if v_1_0.Op != OpAMD64MOVQconst {
@@ -157408,6 +157426,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		c := v_1_1.AuxInt
+-		if !(isUint64PowerOfTwo(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -157575,14 +157597,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRLconst || z1_0.AuxInt != 31 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
@@ -157608,6 +157622,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRLconst || z1_0.AuxInt != 31 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -157670,14 +157692,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -157703,6 +157717,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -157861,10 +157883,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -157886,6 +157904,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -157949,10 +157971,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
@@ -157974,6 +157992,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETAEstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -158176,10 +158198,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0_1 := v_0.Args[1]
 -		if v_0_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_0_1.AuxInt
--		if !(isUint64PowerOfTwo(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0_0 := v_0.Args[_i0]
 +			if v_0_0.Op != OpAMD64MOVQconst {
@@ -158197,6 +158215,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		c := v_0_1.AuxInt
+-		if !(isUint64PowerOfTwo(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = log2(c)
@@ -158256,14 +158278,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHLQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHLQconst || z1.AuxInt != 63 {
@@ -158285,6 +158299,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 63
@@ -158334,14 +158356,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 31 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
@@ -158363,6 +158377,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRQconst || z1_0.AuxInt != 31 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 31
@@ -158412,14 +158434,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -158441,6 +158455,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 0
@@ -158568,10 +158590,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -158589,6 +158607,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTQconst, types.TypeFlags)
 -		v0.AuxInt = 63
@@ -158638,10 +158660,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_0.Args[1]
 -		if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_0.Args[_i0]
 +			if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
@@ -158659,6 +158677,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETB)
 -		v0 := b.NewValue0(v.Pos, OpAMD64BTLconst, types.TypeFlags)
 -		v0.AuxInt = 31
@@ -158888,10 +158910,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1_1 := v_1.Args[1]
 -		if v_1_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1_1.AuxInt
--		if !(isUint64PowerOfTwo(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_1_0 := v_1.Args[_i0]
 +			if v_1_0.Op != OpAMD64MOVQconst {
@@ -158913,6 +158931,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		c := v_1_1.AuxInt
+-		if !(isUint64PowerOfTwo(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -159080,14 +159102,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHRLconst || z1_0.AuxInt != 31 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHLLconst || z1.AuxInt != 31 {
@@ -159113,6 +159127,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHRLconst || z1_0.AuxInt != 31 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -159175,14 +159197,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		z1_0 := z1.Args[0]
--		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
--			break
--		}
--		x := z1_0.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -159208,6 +159222,14 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		z1_0 := z1.Args[0]
+-		if z1_0.Op != OpAMD64SHLQconst || z1_0.AuxInt != 63 {
+-			break
+-		}
+-		x := z1_0.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -159366,10 +159388,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRQconst || z1.AuxInt != 63 {
@@ -159391,6 +159409,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -159454,10 +159476,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		z1 := v_1.Args[1]
 -		if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
 -			break
--		}
--		x := z1.Args[0]
--		if !(z1 == z2) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			z1 := v_1.Args[_i0]
 +			if z1.Op != OpAMD64SHRLconst || z1.AuxInt != 31 {
@@ -159479,6 +159497,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(mem)
 +			return true
  		}
+-		x := z1.Args[0]
+-		if !(z1 == z2) {
+-			break
+-		}
 -		v.reset(OpAMD64SETBstore)
 -		v.AuxInt = off
 -		v.Aux = sym
@@ -159775,10 +159797,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1.AuxInt
--		if !(is32Bit(c)) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64MOVQconst {
@@ -159794,6 +159812,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(x)
 +			return true
  		}
+-		c := v_1.AuxInt
+-		if !(is32Bit(c)) {
+-			break
+-		}
 -		v.reset(OpAMD64TESTQconst)
 -		v.AuxInt = c
 -		v.AddArg(x)
@@ -160027,11 +160049,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLL {
 -			break
--		}
--		y := v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64MOVLconst || v_1_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64SHLL {
@@ -160048,6 +160065,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		y := v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64MOVLconst || v_1_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTCL)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -160114,7 +160136,18 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVLconst {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64MOVLconst {
++				continue
++			}
++			c := v_1.AuxInt
++			v.reset(OpAMD64XORLconst)
++			v.AuxInt = c
++			v.AddArg(x)
++			return true
+ 		}
 -		c := v_1.AuxInt
 -		v.reset(OpAMD64XORLconst)
 -		v.AuxInt = c
@@ -160128,18 +160161,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_0 := v.Args[0]
 -		if v_0.Op != OpAMD64MOVLconst {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64MOVLconst {
-+				continue
-+			}
-+			c := v_1.AuxInt
-+			v.reset(OpAMD64XORLconst)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			return true
- 		}
+-		}
 -		c := v_0.AuxInt
 -		v.reset(OpAMD64XORLconst)
 -		v.AuxInt = c
@@ -160459,11 +160481,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64SHLQ {
 -			break
--		}
--		y := v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpAMD64MOVQconst || v_1_0.AuxInt != 1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64SHLQ {
@@ -160480,6 +160497,11 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(y)
 +			return true
  		}
+-		y := v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpAMD64MOVQconst || v_1_0.AuxInt != 1 {
+-			break
+-		}
 -		v.reset(OpAMD64BTCQ)
 -		v.AddArg(x)
 -		v.AddArg(y)
@@ -160513,10 +160535,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
--		c := v_1.AuxInt
--		if !(isUint64PowerOfTwo(c) && uint64(c) >= 128) {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			v_0 := v.Args[_i0]
 +			if v_0.Op != OpAMD64MOVQconst {
@@ -160532,6 +160550,10 @@ func rewriteBlockAMD64(b *Block) bool {
 +			v.AddArg(x)
 +			return true
  		}
+-		c := v_1.AuxInt
+-		if !(isUint64PowerOfTwo(c) && uint64(c) >= 128) {
+-			break
+-		}
 -		v.reset(OpAMD64BTCQconst)
 -		v.AuxInt = log2(c)
 -		v.AddArg(x)
@@ -160547,7 +160569,21 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpAMD64MOVQconst {
 -			break
--		}
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			v_1 := v.Args[1^_i0]
++			if v_1.Op != OpAMD64MOVQconst {
++				continue
++			}
++			c := v_1.AuxInt
++			if !(is32Bit(c)) {
++				continue
++			}
++			v.reset(OpAMD64XORQconst)
++			v.AuxInt = c
++			v.AddArg(x)
++			return true
+ 		}
 -		c := v_1.AuxInt
 -		if !(is32Bit(c)) {
 -			break
@@ -160569,21 +160605,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		c := v_0.AuxInt
 -		if !(is32Bit(c)) {
 -			break
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			v_1 := v.Args[1^_i0]
-+			if v_1.Op != OpAMD64MOVQconst {
-+				continue
-+			}
-+			c := v_1.AuxInt
-+			if !(is32Bit(c)) {
-+				continue
-+			}
-+			v.reset(OpAMD64XORQconst)
-+			v.AuxInt = c
-+			v.AddArg(x)
-+			return true
- 		}
+-		}
 -		v.reset(OpAMD64XORQconst)
 -		v.AuxInt = c
 -		v.AddArg(x)

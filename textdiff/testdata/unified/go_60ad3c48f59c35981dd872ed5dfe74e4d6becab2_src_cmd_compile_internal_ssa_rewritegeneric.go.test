@@ -61996,10 +61996,12 @@ func rewriteBlockgeneric(b *Block) bool {
  	// match: (RotateLeft8 x (Const8 [c]))
  	// cond: c%8 == 0
  	// result: x
-@@ -19405,6 +23226,453 @@
+@@ -19403,6 +23224,453 @@
+ 			break
+ 		}
  		v.copyOf(x)
- 		return true
- 	}
++		return true
++	}
 +	// match: (RotateLeft8 x (And64 y (Const64 [c])))
 +	// cond: c&7 == 7
 +	// result: (RotateLeft8 x y)
@@ -62445,11 +62447,9 @@ func rewriteBlockgeneric(b *Block) bool {
 +		v0 := b.NewValue0(v.Pos, OpConst32, t)
 +		v0.AuxInt = int32ToAuxInt(int32(c))
 +		v.AddArg2(x, v0)
-+		return true
-+	}
+ 		return true
+ 	}
  	return false
- }
- func rewriteValuegeneric_OpRound32F(v *Value) bool {
 @@ -25200,6 +29468,7 @@
  	v_1 := v.Args[1]
  	v_0 := v.Args[0]

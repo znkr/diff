@@ -91796,106 +91796,56 @@ func rewriteBlockgeneric(b *Block) bool {
  	case OpEqB:
  		return rewriteValuegeneric_OpEqB_0(v)
  	case OpEqInter:
-@@ -9041,78 +9041,159 @@
+@@ -9041,6 +9041,92 @@
  		v.AddArg(v3)
  		return true
  	}
--	// match: (Eq16 x (Mul16 (Const16 [c]) (Trunc64to16 (Rsh64Ux64 mul:(Mul64 (Const64 [m]) (ZeroExt16to64 x)) (Const64 [s])))))
--	// cond: v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16,c).m) && s == 16+umagic(16,c).s && x.Op != OpConst16 && udivisibleOK(16,c)
--	// result: (Leq16U (RotateLeft16 <typ.UInt16> (Mul16 <typ.UInt16> (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).m))]) x) (Const16 <typ.UInt16> [int64(16-udivisible(16,c).k)]) ) (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).max))]) )
 +	// match: (Eq16 (Mod16 x (Const16 [c])) (Const16 [0]))
 +	// cond: x.Op != OpConst16 && sdivisibleOK(16,c) && !hasSmallRotate(config)
 +	// result: (Eq32 (Mod32 <typ.Int32> (SignExt16to32 <typ.Int32> x) (Const32 <typ.Int32> [c])) (Const32 <typ.Int32> [0]))
- 	for {
- 		_ = v.Args[1]
--		x := v.Args[0]
--		v_1 := v.Args[1]
--		if v_1.Op != OpMul16 {
--			break
--		}
--		_ = v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpConst16 {
--			break
--		}
--		c := v_1_0.AuxInt
--		v_1_1 := v_1.Args[1]
--		if v_1_1.Op != OpTrunc64to16 {
--			break
--		}
--		v_1_1_0 := v_1_1.Args[0]
--		if v_1_1_0.Op != OpRsh64Ux64 {
--			break
--		}
--		_ = v_1_1_0.Args[1]
--		mul := v_1_1_0.Args[0]
--		if mul.Op != OpMul64 {
--			break
--		}
--		_ = mul.Args[1]
--		mul_0 := mul.Args[0]
--		if mul_0.Op != OpConst64 {
++	for {
++		_ = v.Args[1]
 +		v_0 := v.Args[0]
 +		if v_0.Op != OpMod16 {
- 			break
- 		}
--		m := mul_0.AuxInt
--		mul_1 := mul.Args[1]
--		if mul_1.Op != OpZeroExt16to64 {
++			break
++		}
 +		_ = v_0.Args[1]
 +		x := v_0.Args[0]
 +		v_0_1 := v_0.Args[1]
 +		if v_0_1.Op != OpConst16 {
- 			break
- 		}
--		if x != mul_1.Args[0] {
++			break
++		}
 +		c := v_0_1.AuxInt
 +		v_1 := v.Args[1]
 +		if v_1.Op != OpConst16 {
- 			break
- 		}
--		v_1_1_0_1 := v_1_1_0.Args[1]
--		if v_1_1_0_1.Op != OpConst64 {
++			break
++		}
 +		if v_1.AuxInt != 0 {
- 			break
- 		}
--		s := v_1_1_0_1.AuxInt
--		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16, c).m) && s == 16+umagic(16, c).s && x.Op != OpConst16 && udivisibleOK(16, c)) {
++			break
++		}
 +		if !(x.Op != OpConst16 && sdivisibleOK(16, c) && !hasSmallRotate(config)) {
- 			break
- 		}
--		v.reset(OpLeq16U)
--		v0 := b.NewValue0(v.Pos, OpRotateLeft16, typ.UInt16)
--		v1 := b.NewValue0(v.Pos, OpMul16, typ.UInt16)
--		v2 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
--		v2.AuxInt = int64(int16(udivisible(16, c).m))
--		v1.AddArg(v2)
++			break
++		}
 +		v.reset(OpEq32)
 +		v0 := b.NewValue0(v.Pos, OpMod32, typ.Int32)
 +		v1 := b.NewValue0(v.Pos, OpSignExt16to32, typ.Int32)
- 		v1.AddArg(x)
- 		v0.AddArg(v1)
--		v3 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
--		v3.AuxInt = int64(16 - udivisible(16, c).k)
--		v0.AddArg(v3)
++		v1.AddArg(x)
++		v0.AddArg(v1)
 +		v2 := b.NewValue0(v.Pos, OpConst32, typ.Int32)
 +		v2.AuxInt = c
 +		v0.AddArg(v2)
- 		v.AddArg(v0)
--		v4 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
--		v4.AuxInt = int64(int16(udivisible(16, c).max))
--		v.AddArg(v4)
++		v.AddArg(v0)
 +		v3 := b.NewValue0(v.Pos, OpConst32, typ.Int32)
 +		v3.AuxInt = 0
 +		v.AddArg(v3)
- 		return true
- 	}
- 	return false
- }
- func rewriteValuegeneric_OpEq16_10(v *Value) bool {
- 	b := v.Block
++		return true
++	}
++	return false
++}
++func rewriteValuegeneric_OpEq16_10(v *Value) bool {
++	b := v.Block
 +	config := b.Func.Config
- 	typ := &b.Func.Config.Types
++	typ := &b.Func.Config.Types
 +	// match: (Eq16 (Const16 [0]) (Mod16 x (Const16 [c])))
 +	// cond: x.Op != OpConst16 && sdivisibleOK(16,c) && !hasSmallRotate(config)
 +	// result: (Eq32 (Mod32 <typ.Int32> (SignExt16to32 <typ.Int32> x) (Const32 <typ.Int32> [c])) (Const32 <typ.Int32> [0]))
@@ -91936,73 +91886,18 @@ func rewriteBlockgeneric(b *Block) bool {
 +		v.AddArg(v3)
 +		return true
 +	}
-+	// match: (Eq16 x (Mul16 (Const16 [c]) (Trunc64to16 (Rsh64Ux64 mul:(Mul64 (Const64 [m]) (ZeroExt16to64 x)) (Const64 [s])))))
-+	// cond: v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16,c).m) && s == 16+umagic(16,c).s && x.Op != OpConst16 && udivisibleOK(16,c)
-+	// result: (Leq16U (RotateLeft16 <typ.UInt16> (Mul16 <typ.UInt16> (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).m))]) x) (Const16 <typ.UInt16> [int64(16-udivisible(16,c).k)]) ) (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).max))]) )
-+	for {
-+		_ = v.Args[1]
-+		x := v.Args[0]
-+		v_1 := v.Args[1]
-+		if v_1.Op != OpMul16 {
-+			break
-+		}
-+		_ = v_1.Args[1]
-+		v_1_0 := v_1.Args[0]
-+		if v_1_0.Op != OpConst16 {
-+			break
-+		}
-+		c := v_1_0.AuxInt
-+		v_1_1 := v_1.Args[1]
-+		if v_1_1.Op != OpTrunc64to16 {
-+			break
-+		}
-+		v_1_1_0 := v_1_1.Args[0]
-+		if v_1_1_0.Op != OpRsh64Ux64 {
-+			break
-+		}
-+		_ = v_1_1_0.Args[1]
-+		mul := v_1_1_0.Args[0]
-+		if mul.Op != OpMul64 {
-+			break
-+		}
-+		_ = mul.Args[1]
-+		mul_0 := mul.Args[0]
-+		if mul_0.Op != OpConst64 {
-+			break
-+		}
-+		m := mul_0.AuxInt
-+		mul_1 := mul.Args[1]
-+		if mul_1.Op != OpZeroExt16to64 {
-+			break
-+		}
-+		if x != mul_1.Args[0] {
-+			break
-+		}
-+		v_1_1_0_1 := v_1_1_0.Args[1]
-+		if v_1_1_0_1.Op != OpConst64 {
-+			break
-+		}
-+		s := v_1_1_0_1.AuxInt
-+		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16, c).m) && s == 16+umagic(16, c).s && x.Op != OpConst16 && udivisibleOK(16, c)) {
-+			break
-+		}
-+		v.reset(OpLeq16U)
-+		v0 := b.NewValue0(v.Pos, OpRotateLeft16, typ.UInt16)
-+		v1 := b.NewValue0(v.Pos, OpMul16, typ.UInt16)
-+		v2 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
-+		v2.AuxInt = int64(int16(udivisible(16, c).m))
-+		v1.AddArg(v2)
-+		v1.AddArg(x)
-+		v0.AddArg(v1)
-+		v3 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
-+		v3.AuxInt = int64(16 - udivisible(16, c).k)
-+		v0.AddArg(v3)
-+		v.AddArg(v0)
-+		v4 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
-+		v4.AuxInt = int64(int16(udivisible(16, c).max))
-+		v.AddArg(v4)
-+		return true
-+	}
+ 	// match: (Eq16 x (Mul16 (Const16 [c]) (Trunc64to16 (Rsh64Ux64 mul:(Mul64 (Const64 [m]) (ZeroExt16to64 x)) (Const64 [s])))))
+ 	// cond: v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16,c).m) && s == 16+umagic(16,c).s && x.Op != OpConst16 && udivisibleOK(16,c)
+ 	// result: (Leq16U (RotateLeft16 <typ.UInt16> (Mul16 <typ.UInt16> (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).m))]) x) (Const16 <typ.UInt16> [int64(16-udivisible(16,c).k)]) ) (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).max))]) )
+@@ -9108,11 +9194,6 @@
+ 		v.AddArg(v4)
+ 		return true
+ 	}
+-	return false
+-}
+-func rewriteValuegeneric_OpEq16_10(v *Value) bool {
+-	b := v.Block
+-	typ := &b.Func.Config.Types
  	// match: (Eq16 x (Mul16 (Const16 [c]) (Trunc64to16 (Rsh64Ux64 mul:(Mul64 (ZeroExt16to64 x) (Const64 [m])) (Const64 [s])))))
  	// cond: v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16,c).m) && s == 16+umagic(16,c).s && x.Op != OpConst16 && udivisibleOK(16,c)
  	// result: (Leq16U (RotateLeft16 <typ.UInt16> (Mul16 <typ.UInt16> (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).m))]) x) (Const16 <typ.UInt16> [int64(16-udivisible(16,c).k)]) ) (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).max))]) )
@@ -97904,59 +97799,59 @@ func rewriteBlockgeneric(b *Block) bool {
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpMul8 {
--			break
--		}
--		_ = v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpConst8 {
--			break
--		}
--		c := v_1_0.AuxInt
--		v_1_1 := v_1.Args[1]
--		if v_1_1.Op != OpTrunc32to8 {
--			break
--		}
--		v_1_1_0 := v_1_1.Args[0]
--		if v_1_1_0.Op != OpRsh32Ux64 {
--			break
--		}
--		_ = v_1_1_0.Args[1]
--		mul := v_1_1_0.Args[0]
--		if mul.Op != OpMul32 {
--			break
--		}
--		_ = mul.Args[1]
--		mul_0 := mul.Args[0]
--		if mul_0.Op != OpConst32 {
 +		v_0 := v.Args[0]
 +		if v_0.Op != OpMod8 {
  			break
  		}
--		m := mul_0.AuxInt
--		mul_1 := mul.Args[1]
--		if mul_1.Op != OpZeroExt8to32 {
+-		_ = v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpConst8 {
 +		_ = v_0.Args[1]
 +		x := v_0.Args[0]
 +		v_0_1 := v_0.Args[1]
 +		if v_0_1.Op != OpConst8 {
  			break
  		}
--		if x != mul_1.Args[0] {
+-		c := v_1_0.AuxInt
+-		v_1_1 := v_1.Args[1]
+-		if v_1_1.Op != OpTrunc32to8 {
 +		c := v_0_1.AuxInt
 +		v_1 := v.Args[1]
 +		if v_1.Op != OpConst8 {
  			break
  		}
--		v_1_1_0_1 := v_1_1_0.Args[1]
--		if v_1_1_0_1.Op != OpConst64 {
+-		v_1_1_0 := v_1_1.Args[0]
+-		if v_1_1_0.Op != OpRsh32Ux64 {
 +		if v_1.AuxInt != 0 {
  			break
  		}
--		s := v_1_1_0_1.AuxInt
--		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<8+umagic(8, c).m) && s == 8+umagic(8, c).s && x.Op != OpConst8 && udivisibleOK(8, c)) {
+-		_ = v_1_1_0.Args[1]
+-		mul := v_1_1_0.Args[0]
+-		if mul.Op != OpMul32 {
 +		if !(x.Op != OpConst8 && sdivisibleOK(8, c) && !hasSmallRotate(config)) {
  			break
  		}
+-		_ = mul.Args[1]
+-		mul_0 := mul.Args[0]
+-		if mul_0.Op != OpConst32 {
+-			break
+-		}
+-		m := mul_0.AuxInt
+-		mul_1 := mul.Args[1]
+-		if mul_1.Op != OpZeroExt8to32 {
+-			break
+-		}
+-		if x != mul_1.Args[0] {
+-			break
+-		}
+-		v_1_1_0_1 := v_1_1_0.Args[1]
+-		if v_1_1_0_1.Op != OpConst64 {
+-			break
+-		}
+-		s := v_1_1_0_1.AuxInt
+-		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<8+umagic(8, c).m) && s == 8+umagic(8, c).s && x.Op != OpConst8 && udivisibleOK(8, c)) {
+-			break
+-		}
 -		v.reset(OpLeq8U)
 -		v0 := b.NewValue0(v.Pos, OpRotateLeft8, typ.UInt8)
 -		v1 := b.NewValue0(v.Pos, OpMul8, typ.UInt8)
@@ -98885,106 +98780,56 @@ func rewriteBlockgeneric(b *Block) bool {
  	case OpEqB:
  		return rewriteValuegeneric_OpEqB_0(v)
  	case OpEqInter:
-@@ -9041,78 +9041,159 @@
+@@ -9041,6 +9041,92 @@
  		v.AddArg(v3)
  		return true
  	}
--	// match: (Eq16 x (Mul16 (Const16 [c]) (Trunc64to16 (Rsh64Ux64 mul:(Mul64 (Const64 [m]) (ZeroExt16to64 x)) (Const64 [s])))))
--	// cond: v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16,c).m) && s == 16+umagic(16,c).s && x.Op != OpConst16 && udivisibleOK(16,c)
--	// result: (Leq16U (RotateLeft16 <typ.UInt16> (Mul16 <typ.UInt16> (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).m))]) x) (Const16 <typ.UInt16> [int64(16-udivisible(16,c).k)]) ) (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).max))]) )
 +	// match: (Eq16 (Mod16 x (Const16 [c])) (Const16 [0]))
 +	// cond: x.Op != OpConst16 && sdivisibleOK(16,c) && !hasSmallRotate(config)
 +	// result: (Eq32 (Mod32 <typ.Int32> (SignExt16to32 <typ.Int32> x) (Const32 <typ.Int32> [c])) (Const32 <typ.Int32> [0]))
- 	for {
- 		_ = v.Args[1]
--		x := v.Args[0]
--		v_1 := v.Args[1]
--		if v_1.Op != OpMul16 {
--			break
--		}
--		_ = v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpConst16 {
--			break
--		}
--		c := v_1_0.AuxInt
--		v_1_1 := v_1.Args[1]
--		if v_1_1.Op != OpTrunc64to16 {
--			break
--		}
--		v_1_1_0 := v_1_1.Args[0]
--		if v_1_1_0.Op != OpRsh64Ux64 {
--			break
--		}
--		_ = v_1_1_0.Args[1]
--		mul := v_1_1_0.Args[0]
--		if mul.Op != OpMul64 {
--			break
--		}
--		_ = mul.Args[1]
--		mul_0 := mul.Args[0]
--		if mul_0.Op != OpConst64 {
++	for {
++		_ = v.Args[1]
 +		v_0 := v.Args[0]
 +		if v_0.Op != OpMod16 {
- 			break
- 		}
--		m := mul_0.AuxInt
--		mul_1 := mul.Args[1]
--		if mul_1.Op != OpZeroExt16to64 {
++			break
++		}
 +		_ = v_0.Args[1]
 +		x := v_0.Args[0]
 +		v_0_1 := v_0.Args[1]
 +		if v_0_1.Op != OpConst16 {
- 			break
- 		}
--		if x != mul_1.Args[0] {
++			break
++		}
 +		c := v_0_1.AuxInt
 +		v_1 := v.Args[1]
 +		if v_1.Op != OpConst16 {
- 			break
- 		}
--		v_1_1_0_1 := v_1_1_0.Args[1]
--		if v_1_1_0_1.Op != OpConst64 {
++			break
++		}
 +		if v_1.AuxInt != 0 {
- 			break
- 		}
--		s := v_1_1_0_1.AuxInt
--		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16, c).m) && s == 16+umagic(16, c).s && x.Op != OpConst16 && udivisibleOK(16, c)) {
++			break
++		}
 +		if !(x.Op != OpConst16 && sdivisibleOK(16, c) && !hasSmallRotate(config)) {
- 			break
- 		}
--		v.reset(OpLeq16U)
--		v0 := b.NewValue0(v.Pos, OpRotateLeft16, typ.UInt16)
--		v1 := b.NewValue0(v.Pos, OpMul16, typ.UInt16)
--		v2 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
--		v2.AuxInt = int64(int16(udivisible(16, c).m))
--		v1.AddArg(v2)
++			break
++		}
 +		v.reset(OpEq32)
 +		v0 := b.NewValue0(v.Pos, OpMod32, typ.Int32)
 +		v1 := b.NewValue0(v.Pos, OpSignExt16to32, typ.Int32)
- 		v1.AddArg(x)
- 		v0.AddArg(v1)
--		v3 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
--		v3.AuxInt = int64(16 - udivisible(16, c).k)
--		v0.AddArg(v3)
++		v1.AddArg(x)
++		v0.AddArg(v1)
 +		v2 := b.NewValue0(v.Pos, OpConst32, typ.Int32)
 +		v2.AuxInt = c
 +		v0.AddArg(v2)
- 		v.AddArg(v0)
--		v4 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
--		v4.AuxInt = int64(int16(udivisible(16, c).max))
--		v.AddArg(v4)
++		v.AddArg(v0)
 +		v3 := b.NewValue0(v.Pos, OpConst32, typ.Int32)
 +		v3.AuxInt = 0
 +		v.AddArg(v3)
- 		return true
- 	}
- 	return false
- }
- func rewriteValuegeneric_OpEq16_10(v *Value) bool {
- 	b := v.Block
++		return true
++	}
++	return false
++}
++func rewriteValuegeneric_OpEq16_10(v *Value) bool {
++	b := v.Block
 +	config := b.Func.Config
- 	typ := &b.Func.Config.Types
++	typ := &b.Func.Config.Types
 +	// match: (Eq16 (Const16 [0]) (Mod16 x (Const16 [c])))
 +	// cond: x.Op != OpConst16 && sdivisibleOK(16,c) && !hasSmallRotate(config)
 +	// result: (Eq32 (Mod32 <typ.Int32> (SignExt16to32 <typ.Int32> x) (Const32 <typ.Int32> [c])) (Const32 <typ.Int32> [0]))
@@ -99025,73 +98870,18 @@ func rewriteBlockgeneric(b *Block) bool {
 +		v.AddArg(v3)
 +		return true
 +	}
-+	// match: (Eq16 x (Mul16 (Const16 [c]) (Trunc64to16 (Rsh64Ux64 mul:(Mul64 (Const64 [m]) (ZeroExt16to64 x)) (Const64 [s])))))
-+	// cond: v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16,c).m) && s == 16+umagic(16,c).s && x.Op != OpConst16 && udivisibleOK(16,c)
-+	// result: (Leq16U (RotateLeft16 <typ.UInt16> (Mul16 <typ.UInt16> (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).m))]) x) (Const16 <typ.UInt16> [int64(16-udivisible(16,c).k)]) ) (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).max))]) )
-+	for {
-+		_ = v.Args[1]
-+		x := v.Args[0]
-+		v_1 := v.Args[1]
-+		if v_1.Op != OpMul16 {
-+			break
-+		}
-+		_ = v_1.Args[1]
-+		v_1_0 := v_1.Args[0]
-+		if v_1_0.Op != OpConst16 {
-+			break
-+		}
-+		c := v_1_0.AuxInt
-+		v_1_1 := v_1.Args[1]
-+		if v_1_1.Op != OpTrunc64to16 {
-+			break
-+		}
-+		v_1_1_0 := v_1_1.Args[0]
-+		if v_1_1_0.Op != OpRsh64Ux64 {
-+			break
-+		}
-+		_ = v_1_1_0.Args[1]
-+		mul := v_1_1_0.Args[0]
-+		if mul.Op != OpMul64 {
-+			break
-+		}
-+		_ = mul.Args[1]
-+		mul_0 := mul.Args[0]
-+		if mul_0.Op != OpConst64 {
-+			break
-+		}
-+		m := mul_0.AuxInt
-+		mul_1 := mul.Args[1]
-+		if mul_1.Op != OpZeroExt16to64 {
-+			break
-+		}
-+		if x != mul_1.Args[0] {
-+			break
-+		}
-+		v_1_1_0_1 := v_1_1_0.Args[1]
-+		if v_1_1_0_1.Op != OpConst64 {
-+			break
-+		}
-+		s := v_1_1_0_1.AuxInt
-+		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16, c).m) && s == 16+umagic(16, c).s && x.Op != OpConst16 && udivisibleOK(16, c)) {
-+			break
-+		}
-+		v.reset(OpLeq16U)
-+		v0 := b.NewValue0(v.Pos, OpRotateLeft16, typ.UInt16)
-+		v1 := b.NewValue0(v.Pos, OpMul16, typ.UInt16)
-+		v2 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
-+		v2.AuxInt = int64(int16(udivisible(16, c).m))
-+		v1.AddArg(v2)
-+		v1.AddArg(x)
-+		v0.AddArg(v1)
-+		v3 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
-+		v3.AuxInt = int64(16 - udivisible(16, c).k)
-+		v0.AddArg(v3)
-+		v.AddArg(v0)
-+		v4 := b.NewValue0(v.Pos, OpConst16, typ.UInt16)
-+		v4.AuxInt = int64(int16(udivisible(16, c).max))
-+		v.AddArg(v4)
-+		return true
-+	}
+ 	// match: (Eq16 x (Mul16 (Const16 [c]) (Trunc64to16 (Rsh64Ux64 mul:(Mul64 (Const64 [m]) (ZeroExt16to64 x)) (Const64 [s])))))
+ 	// cond: v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16,c).m) && s == 16+umagic(16,c).s && x.Op != OpConst16 && udivisibleOK(16,c)
+ 	// result: (Leq16U (RotateLeft16 <typ.UInt16> (Mul16 <typ.UInt16> (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).m))]) x) (Const16 <typ.UInt16> [int64(16-udivisible(16,c).k)]) ) (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).max))]) )
+@@ -9108,11 +9194,6 @@
+ 		v.AddArg(v4)
+ 		return true
+ 	}
+-	return false
+-}
+-func rewriteValuegeneric_OpEq16_10(v *Value) bool {
+-	b := v.Block
+-	typ := &b.Func.Config.Types
  	// match: (Eq16 x (Mul16 (Const16 [c]) (Trunc64to16 (Rsh64Ux64 mul:(Mul64 (ZeroExt16to64 x) (Const64 [m])) (Const64 [s])))))
  	// cond: v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16,c).m) && s == 16+umagic(16,c).s && x.Op != OpConst16 && udivisibleOK(16,c)
  	// result: (Leq16U (RotateLeft16 <typ.UInt16> (Mul16 <typ.UInt16> (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).m))]) x) (Const16 <typ.UInt16> [int64(16-udivisible(16,c).k)]) ) (Const16 <typ.UInt16> [int64(int16(udivisible(16,c).max))]) )
@@ -104993,59 +104783,59 @@ func rewriteBlockgeneric(b *Block) bool {
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpMul8 {
--			break
--		}
--		_ = v_1.Args[1]
--		v_1_0 := v_1.Args[0]
--		if v_1_0.Op != OpConst8 {
--			break
--		}
--		c := v_1_0.AuxInt
--		v_1_1 := v_1.Args[1]
--		if v_1_1.Op != OpTrunc32to8 {
--			break
--		}
--		v_1_1_0 := v_1_1.Args[0]
--		if v_1_1_0.Op != OpRsh32Ux64 {
--			break
--		}
--		_ = v_1_1_0.Args[1]
--		mul := v_1_1_0.Args[0]
--		if mul.Op != OpMul32 {
--			break
--		}
--		_ = mul.Args[1]
--		mul_0 := mul.Args[0]
--		if mul_0.Op != OpConst32 {
 +		v_0 := v.Args[0]
 +		if v_0.Op != OpMod8 {
  			break
  		}
--		m := mul_0.AuxInt
--		mul_1 := mul.Args[1]
--		if mul_1.Op != OpZeroExt8to32 {
+-		_ = v_1.Args[1]
+-		v_1_0 := v_1.Args[0]
+-		if v_1_0.Op != OpConst8 {
 +		_ = v_0.Args[1]
 +		x := v_0.Args[0]
 +		v_0_1 := v_0.Args[1]
 +		if v_0_1.Op != OpConst8 {
  			break
  		}
--		if x != mul_1.Args[0] {
+-		c := v_1_0.AuxInt
+-		v_1_1 := v_1.Args[1]
+-		if v_1_1.Op != OpTrunc32to8 {
 +		c := v_0_1.AuxInt
 +		v_1 := v.Args[1]
 +		if v_1.Op != OpConst8 {
  			break
  		}
--		v_1_1_0_1 := v_1_1_0.Args[1]
--		if v_1_1_0_1.Op != OpConst64 {
+-		v_1_1_0 := v_1_1.Args[0]
+-		if v_1_1_0.Op != OpRsh32Ux64 {
 +		if v_1.AuxInt != 0 {
  			break
  		}
--		s := v_1_1_0_1.AuxInt
--		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<8+umagic(8, c).m) && s == 8+umagic(8, c).s && x.Op != OpConst8 && udivisibleOK(8, c)) {
+-		_ = v_1_1_0.Args[1]
+-		mul := v_1_1_0.Args[0]
+-		if mul.Op != OpMul32 {
 +		if !(x.Op != OpConst8 && sdivisibleOK(8, c) && !hasSmallRotate(config)) {
  			break
  		}
+-		_ = mul.Args[1]
+-		mul_0 := mul.Args[0]
+-		if mul_0.Op != OpConst32 {
+-			break
+-		}
+-		m := mul_0.AuxInt
+-		mul_1 := mul.Args[1]
+-		if mul_1.Op != OpZeroExt8to32 {
+-			break
+-		}
+-		if x != mul_1.Args[0] {
+-			break
+-		}
+-		v_1_1_0_1 := v_1_1_0.Args[1]
+-		if v_1_1_0_1.Op != OpConst64 {
+-			break
+-		}
+-		s := v_1_1_0_1.AuxInt
+-		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<8+umagic(8, c).m) && s == 8+umagic(8, c).s && x.Op != OpConst8 && udivisibleOK(8, c)) {
+-			break
+-		}
 -		v.reset(OpLeq8U)
 -		v0 := b.NewValue0(v.Pos, OpRotateLeft8, typ.UInt8)
 -		v1 := b.NewValue0(v.Pos, OpMul8, typ.UInt8)

@@ -17,12 +17,11 @@ package impl
 import (
 	"fmt"
 	"hash/maphash"
-	"sync"
 
 	"znkr.io/diff/internal/block"
+	"znkr.io/diff/internal/blockmatch"
 	"znkr.io/diff/internal/config"
 	"znkr.io/diff/internal/lines"
-	"znkr.io/diff/internal/mem"
 	"znkr.io/diff/internal/rvecs"
 )
 
@@ -30,43 +29,31 @@ import (
 // convert from one to the other.
 func Diff[T comparable](x, y []T, cfg config.Config) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
+	s := sliceDiff[T]{x: x, y: y, cfg: cfg}
 
 	b := trimBounds(x, y, block.Make(0, 0, len(x), len(y)))
-	if markTrivial(rx, ry, b) {
-		return
-	}
-	if cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
-		markSingle(rx, ry, b, func(s, t int) bool { return x[s] == y[t] })
-		return
+	if cfg.Mode != config.ModeMinimal && !cfg.ForceAnchoringHeuristic &&
+		b.X1-b.X0 >= blockmatch.MinInput && b.Y1-b.Y0 >= blockmatch.MinInput {
+		if _, isInt := any(x).([]int); !isInt || b.Size() > 16384 {
+			var activeBuf [33]block.Block
+			if active, ok := blockmatch.AppendActive(activeBuf[:0], x, y, b, blockmatch.DefaultOptions); ok {
+				solveBlocks(rx, ry, s, active, parallelBlockMinElems)
+				return rx, ry
+			}
+		}
 	}
 
-	// Preprocess x and y to reduce the problem size and to work with integer
-	// IDs instead of Ts. This is only possible for comparable types, because
-	// assigning IDs hashes and compares Ts.
-	p := preprocess(rx, ry, x, y, b)
-	diffInt(rx, ry, &p, cfg)
-	p.release()
+	s.solveBlock(rx, ry, b)
 	return rx, ry
 }
 
 // DiffLines compares the lines of x and y within each active block of active
-// (as returned by [lines.Split]), leaving all lines outside the active blocks
-// marked unchanged. Each block in active must already have its common prefix
-// and suffix lines trimmed.
+// (as returned by [lines.AppendSplit]), leaving all lines outside the active
+// blocks marked unchanged. Each block in active must already have its common
+// prefix and suffix lines trimmed.
 func DiffLines(x, y *lines.Lines, active []block.Block, cfg config.Config) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(x.Len(), y.Len())
-	if len(active) == 0 {
-		return rx, ry
-	}
-	if split := parallelSplit(active, 4096); split > 0 {
-		diffLinesParallel(rx, ry, x, y, active, split, cfg)
-		return rx, ry
-	}
-	for _, b := range active {
-		xs, xb := x.Offsets(b.X0, b.X1)
-		ys, yb := y.Offsets(b.Y0, b.Y1)
-		solveLineBlock(rx, ry, b, xs, ys, xb, yb, cfg)
-	}
+	solveBlocks(rx, ry, lineDiff{x: x, y: y, cfg: cfg}, active, parallelBlockMinElems)
 	return rx, ry
 }
 
@@ -77,10 +64,23 @@ func DiffLines(x, y *lines.Lines, active []block.Block, cfg config.Config) (rx, 
 // with many changes.
 func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
-	var s solverFunc[T]
-	s.init(x, y, rx, ry)
-	s.solve(block.Make(0, 0, len(x), len(y)), cfg.Mode == config.ModeMinimal, eq)
-	s.release()
+	s := funcDiff[T]{x: x, y: y, eq: eq, optimal: cfg.Mode == config.ModeMinimal}
+
+	b := trimBoundsEq(x, y, block.Make(0, 0, len(x), len(y)), eq)
+	if cfg.Mode != config.ModeMinimal && b.X1-b.X0 >= blockmatch.MinInput && b.Y1-b.Y0 >= blockmatch.MinInput {
+		var activeBuf [33]block.Block
+		// Without preprocessing or Bit-LCS, skipping smaller unchanged blocks
+		// pays off earlier than in Diff.
+		if active, ok := blockmatch.AppendActiveFunc(activeBuf[:0], x, y, b, eq, blockmatch.Options{MinBlock: 24, MinSkip: 48}); ok {
+			// Solve blocks serially to avoid concurrent calls to user-provided eq.
+			for _, blk := range active {
+				s.solveBlock(rx, ry, blk)
+			}
+			return rx, ry
+		}
+	}
+
+	s.solveBlock(rx, ry, b)
 	return rx, ry
 }
 
@@ -88,19 +88,22 @@ func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry 
 // necessary to convert from one to the other.
 func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Config) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
+	s := hashDiff[T]{x: x, y: y, h: h, cfg: cfg}
 
 	b := trimBoundsEq(x, y, block.Make(0, 0, len(x), len(y)), h.Equal)
-	if markTrivial(rx, ry, b) {
-		return
-	}
-	if cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
-		markSingle(rx, ry, b, func(s, t int) bool { return h.Equal(x[s], y[t]) })
-		return
+	if cfg.Mode != config.ModeMinimal && !cfg.ForceAnchoringHeuristic &&
+		b.X1-b.X0 >= blockmatch.MinInput && b.Y1-b.Y0 >= blockmatch.MinInput {
+		var activeBuf [33]block.Block
+		if active, ok := blockmatch.AppendActiveFunc(activeBuf[:0], x, y, b, h.Equal, blockmatch.DefaultOptions); ok {
+			// Solve blocks serially to avoid concurrent calls to user-provided h.
+			for _, blk := range active {
+				s.solveBlock(rx, ry, blk)
+			}
+			return rx, ry
+		}
 	}
 
-	p := preprocessHash(rx, ry, x, y, b, h)
-	diffInt(rx, ry, &p, cfg)
-	p.release()
+	s.solveBlock(rx, ry, b)
 	return rx, ry
 }
 
@@ -153,11 +156,68 @@ func diffInt(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
 	s.release()
 }
 
-func solveLineBlock(rx, ry rvecs.Vec, b block.Block, xs, ys mem.UnsafeString, xb, yb []int, cfg config.Config) {
+type sliceDiff[T comparable] struct {
+	x, y []T
+	cfg  config.Config
+}
+
+func (d sliceDiff[T]) solveBlock(rx, ry rvecs.Vec, b block.Block) {
 	if markTrivial(rx, ry, b) {
 		return
 	}
-	if cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+		markSingle(rx, ry, b, func(s, t int) bool { return d.x[s] == d.y[t] })
+		return
+	}
+	p := preprocess(rx, ry, d.x, d.y, b)
+	diffInt(rx, ry, &p, d.cfg)
+	p.release()
+}
+
+type funcDiff[T any] struct {
+	x, y    []T
+	eq      func(a, b T) bool
+	optimal bool
+}
+
+func (d funcDiff[T]) solveBlock(rx, ry rvecs.Vec, b block.Block) {
+	var s solverFunc[T]
+	s.init(d.x, d.y, rx, ry)
+	s.solveTrimmed(b, d.optimal, d.eq)
+	s.release()
+}
+
+type hashDiff[T any] struct {
+	x, y []T
+	h    maphash.Hasher[T]
+	cfg  config.Config
+}
+
+func (d hashDiff[T]) solveBlock(rx, ry rvecs.Vec, b block.Block) {
+	if markTrivial(rx, ry, b) {
+		return
+	}
+	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+		markSingle(rx, ry, b, func(s, t int) bool { return d.h.Equal(d.x[s], d.y[t]) })
+		return
+	}
+	p := preprocessHash(rx, ry, d.x, d.y, b, d.h)
+	diffInt(rx, ry, &p, d.cfg)
+	p.release()
+}
+
+type lineDiff struct {
+	x, y *lines.Lines
+	cfg  config.Config
+}
+
+func (d lineDiff) solveBlock(rx, ry rvecs.Vec, b block.Block) {
+	if markTrivial(rx, ry, b) {
+		return
+	}
+	xs, xb := d.x.Offsets(b.X0, b.X1)
+	ys, yb := d.y.Offsets(b.Y0, b.Y1)
+	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
 		markSingle(rx, ry, b, func(s, t int) bool {
 			si, ti := s-b.X0, t-b.Y0
 			return xs[xb[si]:xb[si+1]] == ys[yb[ti]:yb[ti+1]]
@@ -165,45 +225,6 @@ func solveLineBlock(rx, ry rvecs.Vec, b block.Block, xs, ys mem.UnsafeString, xb
 		return
 	}
 	p := preprocessLines(rx, ry, xs, ys, xb, yb, b)
-	diffInt(rx, ry, &p, cfg)
+	diffInt(rx, ry, &p, d.cfg)
 	p.release()
-}
-
-type lineBlockOffsets struct {
-	b      block.Block
-	xb, yb []int
-}
-
-// diffLinesParallel runs the two-goroutine slow path of [DiffLines],
-// extracting right-half block offsets up front so callers' stack-allocated
-// [lines.Lines] values do not escape to the heap.
-//
-//go:noinline
-func diffLinesParallel(rx, ry rvecs.Vec, x, y *lines.Lines, bs []block.Block, split int, cfg config.Config) {
-	right := make([]lineBlockOffsets, len(bs)-split)
-	var xs, ys mem.UnsafeString
-	for i, b := range bs[split:] {
-		var xb, yb []int
-		xs, xb = x.Offsets(b.X0, b.X1)
-		ys, yb = y.Offsets(b.Y0, b.Y1)
-		right[i] = lineBlockOffsets{b: b, xb: xb, yb: yb}
-	}
-	rxR, ryR := rvecs.Make(rx.Len()-1, ry.Len()-1)
-	defer rvecs.Release(&rxR, &ryR)
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		for _, r := range right {
-			solveLineBlock(rxR, ryR, r.b, xs, ys, r.xb, r.yb, cfg)
-		}
-	})
-	for _, b := range bs[:split] {
-		xs, xb := x.Offsets(b.X0, b.X1)
-		ys, yb := y.Offsets(b.Y0, b.Y1)
-		solveLineBlock(rx, ry, b, xs, ys, xb, yb, cfg)
-	}
-	wg.Wait()
-	for _, r := range right {
-		rx.OrRange(rxR, r.b.X0, r.b.X1)
-		ry.OrRange(ryR, r.b.Y0, r.b.Y1)
-	}
 }

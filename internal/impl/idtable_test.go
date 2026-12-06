@@ -151,10 +151,11 @@ func TestIDTableBatchEquivalence(t *testing.T) {
 		t.Fatalf("preprocessStringsWith uint32 vs uint64 mismatch:\n32=%+v\n64=%+v", pS32, pS64)
 	}
 
-	xl, yl, _ := lines.Split(
+	xl, yl, _ := lines.AppendSplit(
+		nil,
 		"alpha\nbeta\ngamma\nalpha\ndelta\nomega\n",
 		"beta\ngamma\nalpha\nzeta\ndelta\nalpha\n",
-		nil,
+		lines.SkipEdges,
 	)
 	defer xl.Release()
 	defer yl.Release()

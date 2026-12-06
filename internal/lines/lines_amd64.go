@@ -64,3 +64,17 @@ func lineStarts(s string, basePos int, dst []int) int {
 	}
 	return k
 }
+
+// maskBits returns a bitmask with bit j set iff lane j of m is set.
+func maskBits(m simd.Mask8s) uint64 {
+	switch am := m.ToArch().(type) {
+	case archsimd.Mask8x16:
+		return uint64(am.ToBits())
+	case archsimd.Mask8x32:
+		return uint64(am.ToBits())
+	case archsimd.Mask8x64:
+		return am.ToBits()
+	default:
+		return maskBitsPortable(m)
+	}
+}
