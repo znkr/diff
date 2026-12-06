@@ -91811,27 +91811,18 @@ func rewriteBlockgeneric(b *Block) bool {
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpMul16 {
-+		v_0 := v.Args[0]
-+		if v_0.Op != OpMod16 {
- 			break
- 		}
+-			break
+-		}
 -		_ = v_1.Args[1]
 -		v_1_0 := v_1.Args[0]
 -		if v_1_0.Op != OpConst16 {
-+		_ = v_0.Args[1]
-+		x := v_0.Args[0]
-+		v_0_1 := v_0.Args[1]
-+		if v_0_1.Op != OpConst16 {
- 			break
- 		}
+-			break
+-		}
 -		c := v_1_0.AuxInt
 -		v_1_1 := v_1.Args[1]
 -		if v_1_1.Op != OpTrunc64to16 {
-+		c := v_0_1.AuxInt
-+		v_1 := v.Args[1]
-+		if v_1.Op != OpConst16 {
- 			break
- 		}
+-			break
+-		}
 -		v_1_1_0 := v_1_1.Args[0]
 -		if v_1_1_0.Op != OpRsh64Ux64 {
 -			break
@@ -91839,31 +91830,40 @@ func rewriteBlockgeneric(b *Block) bool {
 -		_ = v_1_1_0.Args[1]
 -		mul := v_1_1_0.Args[0]
 -		if mul.Op != OpMul64 {
-+		if v_1.AuxInt != 0 {
- 			break
- 		}
+-			break
+-		}
 -		_ = mul.Args[1]
 -		mul_0 := mul.Args[0]
 -		if mul_0.Op != OpConst64 {
-+		if !(x.Op != OpConst16 && sdivisibleOK(16, c) && !hasSmallRotate(config)) {
++		v_0 := v.Args[0]
++		if v_0.Op != OpMod16 {
  			break
  		}
 -		m := mul_0.AuxInt
 -		mul_1 := mul.Args[1]
 -		if mul_1.Op != OpZeroExt16to64 {
--			break
--		}
++		_ = v_0.Args[1]
++		x := v_0.Args[0]
++		v_0_1 := v_0.Args[1]
++		if v_0_1.Op != OpConst16 {
+ 			break
+ 		}
 -		if x != mul_1.Args[0] {
--			break
--		}
++		c := v_0_1.AuxInt
++		v_1 := v.Args[1]
++		if v_1.Op != OpConst16 {
+ 			break
+ 		}
 -		v_1_1_0_1 := v_1_1_0.Args[1]
 -		if v_1_1_0_1.Op != OpConst64 {
--			break
--		}
++		if v_1.AuxInt != 0 {
+ 			break
+ 		}
 -		s := v_1_1_0_1.AuxInt
 -		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16, c).m) && s == 16+umagic(16, c).s && x.Op != OpConst16 && udivisibleOK(16, c)) {
--			break
--		}
++		if !(x.Op != OpConst16 && sdivisibleOK(16, c) && !hasSmallRotate(config)) {
+ 			break
+ 		}
 -		v.reset(OpLeq16U)
 -		v0 := b.NewValue0(v.Pos, OpRotateLeft16, typ.UInt16)
 -		v1 := b.NewValue0(v.Pos, OpMul16, typ.UInt16)
@@ -97904,27 +97904,18 @@ func rewriteBlockgeneric(b *Block) bool {
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpMul8 {
-+		v_0 := v.Args[0]
-+		if v_0.Op != OpMod8 {
- 			break
- 		}
+-			break
+-		}
 -		_ = v_1.Args[1]
 -		v_1_0 := v_1.Args[0]
 -		if v_1_0.Op != OpConst8 {
-+		_ = v_0.Args[1]
-+		x := v_0.Args[0]
-+		v_0_1 := v_0.Args[1]
-+		if v_0_1.Op != OpConst8 {
- 			break
- 		}
+-			break
+-		}
 -		c := v_1_0.AuxInt
 -		v_1_1 := v_1.Args[1]
 -		if v_1_1.Op != OpTrunc32to8 {
-+		c := v_0_1.AuxInt
-+		v_1 := v.Args[1]
-+		if v_1.Op != OpConst8 {
- 			break
- 		}
+-			break
+-		}
 -		v_1_1_0 := v_1_1.Args[0]
 -		if v_1_1_0.Op != OpRsh32Ux64 {
 -			break
@@ -97932,31 +97923,40 @@ func rewriteBlockgeneric(b *Block) bool {
 -		_ = v_1_1_0.Args[1]
 -		mul := v_1_1_0.Args[0]
 -		if mul.Op != OpMul32 {
-+		if v_1.AuxInt != 0 {
- 			break
- 		}
+-			break
+-		}
 -		_ = mul.Args[1]
 -		mul_0 := mul.Args[0]
 -		if mul_0.Op != OpConst32 {
-+		if !(x.Op != OpConst8 && sdivisibleOK(8, c) && !hasSmallRotate(config)) {
++		v_0 := v.Args[0]
++		if v_0.Op != OpMod8 {
  			break
  		}
 -		m := mul_0.AuxInt
 -		mul_1 := mul.Args[1]
 -		if mul_1.Op != OpZeroExt8to32 {
--			break
--		}
++		_ = v_0.Args[1]
++		x := v_0.Args[0]
++		v_0_1 := v_0.Args[1]
++		if v_0_1.Op != OpConst8 {
+ 			break
+ 		}
 -		if x != mul_1.Args[0] {
--			break
--		}
++		c := v_0_1.AuxInt
++		v_1 := v.Args[1]
++		if v_1.Op != OpConst8 {
+ 			break
+ 		}
 -		v_1_1_0_1 := v_1_1_0.Args[1]
 -		if v_1_1_0_1.Op != OpConst64 {
--			break
--		}
++		if v_1.AuxInt != 0 {
+ 			break
+ 		}
 -		s := v_1_1_0_1.AuxInt
 -		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<8+umagic(8, c).m) && s == 8+umagic(8, c).s && x.Op != OpConst8 && udivisibleOK(8, c)) {
--			break
--		}
++		if !(x.Op != OpConst8 && sdivisibleOK(8, c) && !hasSmallRotate(config)) {
+ 			break
+ 		}
 -		v.reset(OpLeq8U)
 -		v0 := b.NewValue0(v.Pos, OpRotateLeft8, typ.UInt8)
 -		v1 := b.NewValue0(v.Pos, OpMul8, typ.UInt8)
@@ -98900,27 +98900,18 @@ func rewriteBlockgeneric(b *Block) bool {
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpMul16 {
-+		v_0 := v.Args[0]
-+		if v_0.Op != OpMod16 {
- 			break
- 		}
+-			break
+-		}
 -		_ = v_1.Args[1]
 -		v_1_0 := v_1.Args[0]
 -		if v_1_0.Op != OpConst16 {
-+		_ = v_0.Args[1]
-+		x := v_0.Args[0]
-+		v_0_1 := v_0.Args[1]
-+		if v_0_1.Op != OpConst16 {
- 			break
- 		}
+-			break
+-		}
 -		c := v_1_0.AuxInt
 -		v_1_1 := v_1.Args[1]
 -		if v_1_1.Op != OpTrunc64to16 {
-+		c := v_0_1.AuxInt
-+		v_1 := v.Args[1]
-+		if v_1.Op != OpConst16 {
- 			break
- 		}
+-			break
+-		}
 -		v_1_1_0 := v_1_1.Args[0]
 -		if v_1_1_0.Op != OpRsh64Ux64 {
 -			break
@@ -98928,31 +98919,40 @@ func rewriteBlockgeneric(b *Block) bool {
 -		_ = v_1_1_0.Args[1]
 -		mul := v_1_1_0.Args[0]
 -		if mul.Op != OpMul64 {
-+		if v_1.AuxInt != 0 {
- 			break
- 		}
+-			break
+-		}
 -		_ = mul.Args[1]
 -		mul_0 := mul.Args[0]
 -		if mul_0.Op != OpConst64 {
-+		if !(x.Op != OpConst16 && sdivisibleOK(16, c) && !hasSmallRotate(config)) {
++		v_0 := v.Args[0]
++		if v_0.Op != OpMod16 {
  			break
  		}
 -		m := mul_0.AuxInt
 -		mul_1 := mul.Args[1]
 -		if mul_1.Op != OpZeroExt16to64 {
--			break
--		}
++		_ = v_0.Args[1]
++		x := v_0.Args[0]
++		v_0_1 := v_0.Args[1]
++		if v_0_1.Op != OpConst16 {
+ 			break
+ 		}
 -		if x != mul_1.Args[0] {
--			break
--		}
++		c := v_0_1.AuxInt
++		v_1 := v.Args[1]
++		if v_1.Op != OpConst16 {
+ 			break
+ 		}
 -		v_1_1_0_1 := v_1_1_0.Args[1]
 -		if v_1_1_0_1.Op != OpConst64 {
--			break
--		}
++		if v_1.AuxInt != 0 {
+ 			break
+ 		}
 -		s := v_1_1_0_1.AuxInt
 -		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<16+umagic(16, c).m) && s == 16+umagic(16, c).s && x.Op != OpConst16 && udivisibleOK(16, c)) {
--			break
--		}
++		if !(x.Op != OpConst16 && sdivisibleOK(16, c) && !hasSmallRotate(config)) {
+ 			break
+ 		}
 -		v.reset(OpLeq16U)
 -		v0 := b.NewValue0(v.Pos, OpRotateLeft16, typ.UInt16)
 -		v1 := b.NewValue0(v.Pos, OpMul16, typ.UInt16)
@@ -104993,27 +104993,18 @@ func rewriteBlockgeneric(b *Block) bool {
 -		x := v.Args[0]
 -		v_1 := v.Args[1]
 -		if v_1.Op != OpMul8 {
-+		v_0 := v.Args[0]
-+		if v_0.Op != OpMod8 {
- 			break
- 		}
+-			break
+-		}
 -		_ = v_1.Args[1]
 -		v_1_0 := v_1.Args[0]
 -		if v_1_0.Op != OpConst8 {
-+		_ = v_0.Args[1]
-+		x := v_0.Args[0]
-+		v_0_1 := v_0.Args[1]
-+		if v_0_1.Op != OpConst8 {
- 			break
- 		}
+-			break
+-		}
 -		c := v_1_0.AuxInt
 -		v_1_1 := v_1.Args[1]
 -		if v_1_1.Op != OpTrunc32to8 {
-+		c := v_0_1.AuxInt
-+		v_1 := v.Args[1]
-+		if v_1.Op != OpConst8 {
- 			break
- 		}
+-			break
+-		}
 -		v_1_1_0 := v_1_1.Args[0]
 -		if v_1_1_0.Op != OpRsh32Ux64 {
 -			break
@@ -105021,31 +105012,40 @@ func rewriteBlockgeneric(b *Block) bool {
 -		_ = v_1_1_0.Args[1]
 -		mul := v_1_1_0.Args[0]
 -		if mul.Op != OpMul32 {
-+		if v_1.AuxInt != 0 {
- 			break
- 		}
+-			break
+-		}
 -		_ = mul.Args[1]
 -		mul_0 := mul.Args[0]
 -		if mul_0.Op != OpConst32 {
-+		if !(x.Op != OpConst8 && sdivisibleOK(8, c) && !hasSmallRotate(config)) {
++		v_0 := v.Args[0]
++		if v_0.Op != OpMod8 {
  			break
  		}
 -		m := mul_0.AuxInt
 -		mul_1 := mul.Args[1]
 -		if mul_1.Op != OpZeroExt8to32 {
--			break
--		}
++		_ = v_0.Args[1]
++		x := v_0.Args[0]
++		v_0_1 := v_0.Args[1]
++		if v_0_1.Op != OpConst8 {
+ 			break
+ 		}
 -		if x != mul_1.Args[0] {
--			break
--		}
++		c := v_0_1.AuxInt
++		v_1 := v.Args[1]
++		if v_1.Op != OpConst8 {
+ 			break
+ 		}
 -		v_1_1_0_1 := v_1_1_0.Args[1]
 -		if v_1_1_0_1.Op != OpConst64 {
--			break
--		}
++		if v_1.AuxInt != 0 {
+ 			break
+ 		}
 -		s := v_1_1_0_1.AuxInt
 -		if !(v.Block.Func.pass.name != "opt" && mul.Uses == 1 && m == int64(1<<8+umagic(8, c).m) && s == 8+umagic(8, c).s && x.Op != OpConst8 && udivisibleOK(8, c)) {
--			break
--		}
++		if !(x.Op != OpConst8 && sdivisibleOK(8, c) && !hasSmallRotate(config)) {
+ 			break
+ 		}
 -		v.reset(OpLeq8U)
 -		v0 := b.NewValue0(v.Pos, OpRotateLeft8, typ.UInt8)
 -		v1 := b.NewValue0(v.Pos, OpMul8, typ.UInt8)
