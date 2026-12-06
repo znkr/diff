@@ -29,8 +29,9 @@ func TestIDTableCollisions(t *testing.T) {
 	// All lines get the same hash, which forces every lookup through probing
 	// and line comparison.
 	const h = 0xdeadbeef_00000007
-	x := lines.Split("a\nb\nc\na\nd\nb\n")
+	x, empty, _ := lines.Split("a\nb\nc\na\nd\nb\n", "", nil)
 	defer x.Release()
+	defer empty.Release()
 	tab := newIDTable(x.Len())
 	defer tab.release()
 	var got []int

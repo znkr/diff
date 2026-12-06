@@ -21,9 +21,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"znkr.io/diff/internal/benchdata"
+	"znkr.io/diff/internal/block"
+	"znkr.io/diff/internal/mem"
 )
 
-func TestSplit(t *testing.T) {
+func splitOne[T string | []byte](s T) Lines { return splitLines(mem.Of(s), 0, 0, 0, 0) }
+
+func TestSplitLines(t *testing.T) {
 	tests := []struct {
 		name      string
 		input     string
@@ -58,25 +62,25 @@ func TestSplit(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			l := Split(tt.input)
+			l := splitOne(tt.input)
 			defer l.Release()
 			got := all(&l)
 			if diff := cmp.Diff(tt.wantLines, got); diff != "" {
-				t.Errorf("Split(%q) lines differ [-want, +got]:\n%s", tt.input, diff)
+				t.Errorf("splitOne(%q) lines differ [-want, +got]:\n%s", tt.input, diff)
 			}
 
-			lb := Split([]byte(tt.input))
+			lb := splitOne([]byte(tt.input))
 			defer lb.Release()
 			if diff := cmp.Diff(tt.wantLines, all(&lb)); diff != "" {
-				t.Errorf("Split([]byte(%q)) lines differ [-want, +got]:\n%s", tt.input, diff)
+				t.Errorf("splitOne([]byte(%q)) lines differ [-want, +got]:\n%s", tt.input, diff)
 			}
 		})
 	}
 }
 
-func TestSplitLong(t *testing.T) {
-	// Lines of up to 40 bytes, so that the 8-byte scan in split finds 0, 1, or
-	// several newlines per word.
+// Lines of up to 40 bytes, so that the 8-byte scan in splitLines finds 0, 1, or
+// several newlines per word.
+func TestSplitLinesLong(t *testing.T) {
 	rng := rand.New(rand.NewPCG(3, 4))
 	for range 1000 {
 		var b strings.Builder
@@ -87,19 +91,29 @@ func TestSplitLong(t *testing.T) {
 			}
 		}
 		s := b.String()
-		l := Split(s)
+		l := splitOne(s)
 		want := strings.SplitAfter(s, "\n")
 		if len(want) > 0 && want[len(want)-1] == "" {
 			want = want[:len(want)-1]
 		}
 		if diff := cmp.Diff(want, all(&l)); diff != "" {
-			t.Fatalf("Split(%q) lines differ [-want, +got]:\n%s", s, diff)
+			t.Fatalf("splitOne(%q) lines differ [-want, +got]:\n%s", s, diff)
 		}
 		l.Release()
 	}
 }
 
-func TestSplitPair(t *testing.T) {
+func splitNoSkip[T string | []byte](x, y T) (xl, yl Lines, prefix, suffix int) {
+	var buf [1]block.Block
+	xl, yl, active := Split(x, y, buf[:0])
+	if len(active) == 0 {
+		return xl, yl, xl.Len(), 0
+	}
+	b := active[0]
+	return xl, yl, b.X0, xl.Len() - b.X1
+}
+
+func TestSplit(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	gen := func(n int) string {
 		var b strings.Builder
@@ -112,41 +126,41 @@ func TestSplitPair(t *testing.T) {
 		pre, suf := gen(rng.IntN(6)), gen(rng.IntN(6))
 		x := pre + gen(rng.IntN(4)) + suf
 		y := pre + gen(rng.IntN(4)) + suf
-		xl, yl, prefix, suffix := SplitPair(x, y)
-		wx, wy := Split(x), Split(y)
+		xl, yl, prefix, suffix := splitNoSkip(x, y)
+		wx, wy := splitOne(x), splitOne(y)
 		checkLines(t, &xl, &wx, rng)
 		checkLines(t, &yl, &wy, rng)
 		gotX, gotY := all(&wx), all(&wy)
 
 		if prefix+suffix > min(len(gotX), len(gotY)) {
-			t.Fatalf("SplitPair(%q, %q): prefix %d and suffix %d overlap", x, y, prefix, suffix)
+			t.Fatalf("Split(%q, %q): prefix %d and suffix %d overlap", x, y, prefix, suffix)
 		}
 		for i := range prefix {
 			if gotX[i] != gotY[i] {
-				t.Fatalf("SplitPair(%q, %q): prefix line %d differs", x, y, i)
+				t.Fatalf("Split(%q, %q): prefix line %d differs", x, y, i)
 			}
 		}
 		for i := 1; i <= suffix; i++ {
 			if gotX[len(gotX)-i] != gotY[len(gotY)-i] {
-				t.Fatalf("SplitPair(%q, %q): suffix line -%d differs", x, y, i)
+				t.Fatalf("Split(%q, %q): suffix line -%d differs", x, y, i)
 			}
 		}
 		if x == y && prefix+suffix != len(gotX) {
-			t.Fatalf("SplitPair(%q, %q) = %d, %d, want all %d lines", x, y, prefix, suffix, len(gotX))
+			t.Fatalf("Split(%q, %q) = %d, %d, want all %d lines", x, y, prefix, suffix, len(gotX))
 		}
 		// The prefix and suffix are maximal: the first and last lines between
 		// them differ.
 		if prefix+suffix < min(len(gotX), len(gotY)) {
 			if gotX[prefix] == gotY[prefix] {
-				t.Fatalf("SplitPair(%q, %q): prefix %d isn't maximal", x, y, prefix)
+				t.Fatalf("Split(%q, %q): prefix %d isn't maximal", x, y, prefix)
 			}
 			if gotX[len(gotX)-1-suffix] == gotY[len(gotY)-1-suffix] {
-				t.Fatalf("SplitPair(%q, %q): suffix %d isn't maximal", x, y, suffix)
+				t.Fatalf("Split(%q, %q): suffix %d isn't maximal", x, y, suffix)
 			}
 		}
-		xb, yb, pb, sb := SplitPair([]byte(x), []byte(y))
+		xb, yb, pb, sb := splitNoSkip([]byte(x), []byte(y))
 		if pb != prefix || sb != suffix {
-			t.Fatalf("SplitPair([]byte(%q), []byte(%q)) = %d, %d, want %d, %d", x, y, pb, sb, prefix, suffix)
+			t.Fatalf("Split([]byte(%q), []byte(%q)) = %d, %d, want %d, %d", x, y, pb, sb, prefix, suffix)
 		}
 		for _, l := range []*Lines{&xl, &yl, &wx, &wy} {
 			l.Release()
@@ -177,25 +191,25 @@ func checkLines(t *testing.T, l, want *Lines, rng *rand.Rand) {
 	}
 }
 
-func TestSplitPairExamples(t *testing.T) {
+func TestSplitExamples(t *testing.T) {
 	tests := []struct {
-		x, y                   string
-		wantPrefix, wantSuffix int
+		x, y  string
+		wantB []block.Block
 	}{
-		{"", "", 0, 0},
-		{"a\n", "a\n", 1, 0},
-		{"a", "a", 0, 1},
-		{"a", "ab", 0, 0},
-		{"b", "ab", 0, 0},
-		{"a\nb\nc\n", "a\nx\nc\n", 1, 1},
-		{"a\nbc\n", "a\nc\n", 1, 0},
-		{"a\nb", "a\nc\nb", 1, 1},
-		{"a\na\n", "a\n", 1, 0},
+		{"", "", nil},
+		{"a\n", "a\n", nil},
+		{"a", "a", nil},
+		{"a", "ab", []block.Block{block.Make(0, 0, 1, 1)}},
+		{"b", "ab", []block.Block{block.Make(0, 0, 1, 1)}},
+		{"a\nb\nc\n", "a\nx\nc\n", []block.Block{block.Make(1, 1, 2, 2)}},
+		{"a\nbc\n", "a\nc\n", []block.Block{block.Make(1, 1, 2, 2)}},
+		{"a\nb", "a\nc\nb", []block.Block{block.Make(1, 1, 1, 2)}},
+		{"a\na\n", "a\n", []block.Block{block.Make(1, 1, 2, 1)}},
 	}
 	for _, tt := range tests {
-		xl, yl, prefix, suffix := SplitPair(tt.x, tt.y)
-		if prefix != tt.wantPrefix || suffix != tt.wantSuffix {
-			t.Errorf("SplitPair(%q, %q) = %d, %d, want %d, %d", tt.x, tt.y, prefix, suffix, tt.wantPrefix, tt.wantSuffix)
+		xl, yl, active := Split(tt.x, tt.y, nil)
+		if diff := cmp.Diff(tt.wantB, active); diff != "" {
+			t.Errorf("Split(%q, %q) blocks differ [-want, +got]:\n%s", tt.x, tt.y, diff)
 		}
 		xl.Release()
 		yl.Release()
@@ -211,9 +225,8 @@ func all(l *Lines) []string {
 	return out
 }
 
-// BenchmarkSplitPair runs SplitPair on the stratified 10-repository evaluation
-// corpus.
-func BenchmarkSplitPair(b *testing.B) {
+// BenchmarkSplit runs Split on the stratified evaluation corpus.
+func BenchmarkSplit(b *testing.B) {
 	allEntries := benchdata.Corpus(b)
 	for _, c := range []struct {
 		name    string
@@ -237,11 +250,12 @@ func BenchmarkSplitPair(b *testing.B) {
 			rand.New(rand.NewPCG(1, 2)).Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
 			b.SetBytes(bytes)
 			b.ReportAllocs()
+			var buf [1]block.Block
 			for b.Loop() {
 				for i := range entries {
 					e := &entries[i]
 					for range e.Reps {
-						xl, yl, _, _ := SplitPair(e.X, e.Y)
+						xl, yl, _ := Split(e.X, e.Y, buf[:0])
 						xl.Release()
 						yl.Release()
 					}

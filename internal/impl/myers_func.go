@@ -17,6 +17,7 @@ package impl
 import (
 	"math"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/pool"
 )
 
@@ -31,8 +32,8 @@ type myersFunc[T any] struct {
 	costLimit int
 }
 
-func (m *myersFunc[T]) prepare(x, y []T, smin, smax, tmin, tmax int) {
-	diagonals := (smax - smin) + (tmax - tmin)
+func (m *myersFunc[T]) prepare(x, y []T, b block.Block) {
+	diagonals := b.Size()
 	vlen := diagonals + 3
 	if cap(m.vBuf) < 2*vlen {
 		if m.vBuf != nil {
@@ -45,7 +46,7 @@ func (m *myersFunc[T]) prepare(x, y []T, smin, smax, tmin, tmax int) {
 	m.y = y
 	m.vf = buf[:vlen]
 	m.vb = buf[vlen:]
-	m.v0 = (tmax - smin) + 1
+	m.v0 = (b.Y1 - b.X0) + 1
 	if m.costLimit == 0 {
 		m.costLimit = myersCostLimit(diagonals)
 	}

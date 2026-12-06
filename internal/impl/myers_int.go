@@ -17,6 +17,7 @@ package impl
 import (
 	"math"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/pool"
 )
 
@@ -30,11 +31,11 @@ type myersInt struct {
 	costLimit int
 }
 
-// prepare configures m to search sub-rectangles of x[smin:smax] vs y[tmin:tmax],
+// prepare configures m to search sub-rectangles of x[b.X0:b.X1] vs y[b.Y0:b.Y1],
 // sizing vBuf for at least max(minDiag, diagonals) so repeated anchor active do
 // not re-allocate while keeping vf/vb tightly sliced to the active block.
-func (m *myersInt) prepare(x, y []int, smin, smax, tmin, tmax, minDiag, costDiag int) {
-	diagonals := (smax - smin) + (tmax - tmin)
+func (m *myersInt) prepare(x, y []int, b block.Block, minDiag, costDiag int) {
+	diagonals := b.Size()
 	vlen := diagonals + 3
 	needCap := 2 * (max(minDiag, diagonals) + 3)
 	if cap(m.vBuf) < needCap {
@@ -48,7 +49,7 @@ func (m *myersInt) prepare(x, y []int, smin, smax, tmin, tmax, minDiag, costDiag
 	m.y = y
 	m.vf = buf[:vlen]
 	m.vb = buf[vlen:]
-	m.v0 = (tmax - smin) + 1
+	m.v0 = (b.Y1 - b.X0) + 1
 	if m.costLimit == 0 {
 		m.costLimit = myersCostLimit(max(costDiag, diagonals))
 	}

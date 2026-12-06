@@ -23,14 +23,15 @@ import (
 	"strings"
 	"testing"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/rvecs"
 )
 
-func initTestSolverFunc[T any](x, y []T, eq func(a, b T) bool) (s solverFunc[T], smin, smax, tmin, tmax int) {
-	smin, smax, tmin, tmax = trimBoundsEq(x, y, 0, len(x), 0, len(y), eq)
+func initTestSolverFunc[T any](x, y []T, eq func(a, b T) bool) (s solverFunc[T], b block.Block) {
+	b = trimBoundsEq(x, y, block.Make(0, 0, len(x), len(y)), eq)
 	rx, ry := rvecs.Make(len(x), len(y))
 	s.init(x, y, rx, ry)
-	s.myers.prepare(x, y, smin, smax, tmin, tmax)
+	s.myers.prepare(x, y, b)
 	return
 }
 
@@ -95,14 +96,14 @@ func TestMyersSplit(t *testing.T) {
 		x, smin, smax := parseSplitInput(tt.inX)
 		y, tmin, tmax := parseSplitInput(tt.inY)
 
-		m, smin0, smax0, tmin0, tmax0 := initTestSolverFunc([]byte(x), []byte(y), eq)
+		m, b := initTestSolverFunc([]byte(x), []byte(y), eq)
 		defer rvecs.Release(m.rx, m.ry)
 		defer m.release()
-		if smin < smin0 || smax > smax0 {
-			t.Fatalf("invalid test case: s outside of valid range: [%v, %v] not in [%v, %v]", smin, smax, smin0, smax0)
+		if smin < b.X0 || smax > b.X1 {
+			t.Fatalf("invalid test case: s outside of valid range: [%v, %v] not in [%v, %v]", smin, smax, b.X0, b.X1)
 		}
-		if tmin < tmin0 || tmax > tmax0 {
-			t.Fatalf("invalid test case: t outside of valid range: [%v, %v] not in [%v, %v]", tmin, tmax, tmin0, tmax0)
+		if tmin < b.Y0 || tmax > b.Y1 {
+			t.Fatalf("invalid test case: t outside of valid range: [%v, %v] not in [%v, %v]", tmin, tmax, b.Y0, b.Y1)
 		}
 		if smin == smax && tmin == tmax {
 			t.Fatalf("invalid test case: both ranges are empty.")
@@ -137,8 +138,8 @@ func TestMyersCompare_commonPrefixSuffix(t *testing.T) {
 	eq := func(a, b byte) bool { return a == b }
 	for _, tt := range tests {
 		x, y := []byte(tt.x), []byte(tt.y)
-		m, _, _, _, _ := initTestSolverFunc(x, y, eq)
-		m.compare(1, len(x)-1, 1, len(y)-1, true, eq)
+		m, _ := initTestSolverFunc(x, y, eq)
+		m.compare(block.Make(0, 0, len(x), len(y)).Trim(1, 1), true, eq)
 		got := 0
 		for i := 1; i < len(x)-1; i++ {
 			if m.rx.Get(i) {
@@ -176,10 +177,10 @@ func TestMyersSplit_largeRandomInputs(t *testing.T) {
 				y[t] = int32(rng.IntN(10))
 			}
 
-			m, smin, smax, tmin, tmax := initTestSolverFunc(x, y, eq)
+			m, b := initTestSolverFunc(x, y, eq)
 			defer rvecs.Release(m.rx, m.ry)
 			defer m.release()
-			s0, s1, t0, t1, opt0, opt1 := m.myers.split(smin, smax, tmin, tmax, false, eq)
+			s0, s1, t0, t1, opt0, opt1 := m.myers.split(b.X0, b.X1, b.Y0, b.Y1, false, eq)
 			if !slices.Equal(x[s0:s1], y[t0:t1]) {
 				t.Errorf("splitting resulted in non-matching middle in iteration %d, [s0=%d, s1=%d, t0=%d, t1=%d, opt0=%v, opt1=%v]", i, s0, s1, t0, t1, opt0, opt1)
 			}
@@ -211,10 +212,10 @@ func TestMyersSplit_largeSimilarInputs(t *testing.T) {
 				}
 			}
 
-			m, smin, smax, tmin, tmax := initTestSolverFunc(x, y, eq)
+			m, b := initTestSolverFunc(x, y, eq)
 			defer rvecs.Release(m.rx, m.ry)
 			defer m.release()
-			s0, s1, t0, t1, opt0, opt1 := m.myers.split(smin, smax, tmin, tmax, false, eq)
+			s0, s1, t0, t1, opt0, opt1 := m.myers.split(b.X0, b.X1, b.Y0, b.Y1, false, eq)
 			if !slices.Equal(x[s0:s1], y[t0:t1]) {
 				t.Errorf("splitting resulted in non-matching middle in iteration %d, [s0=%d, s1=%d, t0=%d, t1=%d, opt0=%v, opt1=%v]", i, s0, s1, t0, t1, opt0, opt1)
 			}
@@ -230,15 +231,15 @@ func TestMyersSplit_largeSimilarInputs(t *testing.T) {
 func FuzzMyersSplit(f *testing.F) {
 	eq := func(a, b byte) bool { return a == b }
 	f.Fuzz(func(t *testing.T, x, y []byte, optimal bool) {
-		m, smin, smax, tmin, tmax := initTestSolverFunc(x, y, eq)
+		m, b := initTestSolverFunc(x, y, eq)
 		defer rvecs.Release(m.rx, m.ry)
 		defer m.release()
 
-		if smin == smax && tmin == tmax {
+		if b.X0 == b.X1 && b.Y0 == b.Y1 {
 			t.Skip("invalid test case: both ranges are empty (e.g. because the inputs are identical)")
 		}
 
-		s0, s1, t0, t1, _, _ := m.myers.split(smin, smax, tmin, tmax, optimal, eq)
+		s0, s1, t0, t1, _, _ := m.myers.split(b.X0, b.X1, b.Y0, b.Y1, optimal, eq)
 		if !slices.Equal(x[s0:s1], y[t0:t1]) {
 			t.Errorf("found a middle that didn't match: %q vs %q", x[s0:s1], y[t0:t1])
 		}
@@ -325,11 +326,11 @@ func TestMyersCompare_vArrayBounds(t *testing.T) {
 			}
 		}
 		for _, optimal := range []bool{true, false} {
-			my, smin, smax, tmin, tmax := initTestSolverFunc(x, y, eq)
-			if got, want := len(my.myers.vf), (smax-smin)+(tmax-tmin)+3; got != want {
+			my, b := initTestSolverFunc(x, y, eq)
+			if got, want := len(my.myers.vf), b.Size()+3; got != want {
 				t.Fatalf("len(vf) = %d, want %d", got, want)
 			}
-			my.compare(smin, smax, tmin, tmax, optimal, eq)
+			my.compare(b, optimal, eq)
 			rvecs.Release(my.rx, my.ry)
 			my.release()
 		}

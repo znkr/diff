@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/config"
 	"znkr.io/diff/internal/lines"
 	"znkr.io/diff/internal/rvecs"
@@ -209,8 +210,11 @@ func TestDiffLinesPrefixSuffix(t *testing.T) {
 		for len(xmid) > 0 && len(ymid) > 0 && xmid[len(xmid)-1] == ymid[len(ymid)-1] {
 			xmid, ymid = xmid[:len(xmid)-1], ymid[:len(ymid)-1]
 		}
-		x := lines.Split(text(slices.Concat(fill(npre, "x"), xmid, fill(nsuf, "x"))))
-		y := lines.Split(text(slices.Concat(fill(npre, "y"), ymid, fill(nsuf, "y"))))
+		x, y, _ := lines.Split(
+			text(slices.Concat(fill(npre, "x"), xmid, fill(nsuf, "x"))),
+			text(slices.Concat(fill(npre, "y"), ymid, fill(nsuf, "y"))),
+			nil,
+		)
 		for _, cfg := range []config.Config{
 			{Mode: config.ModeMinimal},
 			{Mode: config.ModeDefault},
@@ -219,7 +223,8 @@ func TestDiffLinesPrefixSuffix(t *testing.T) {
 		} {
 			rx, ry := Diff(xmid, ymid, cfg)
 			want := strings.Repeat("M", npre) + render(rx, ry, len(xmid), len(ymid)) + strings.Repeat("M", nsuf)
-			rx, ry = DiffLines(&x, &y, npre, nsuf, cfg)
+			active := []block.Block{block.Make(0, 0, x.Len(), y.Len()).Trim(npre, nsuf)}
+			rx, ry = DiffLines(&x, &y, active, cfg)
 			got := render(rx, ry, x.Len(), y.Len())
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Fatalf("DiffLines(%v, %v) with prefix %d and suffix %d differs [-want,+got]:\n%s", x, y, npre, nsuf, diff)
@@ -242,8 +247,9 @@ func TestDiffLinesMatchesDiff(t *testing.T) {
 	for range 500 {
 		alpha := 1 + rng.IntN(20)
 		xl, yl := gen(rng.IntN(200), alpha), gen(rng.IntN(200), alpha)
-		x, y, prefix, suffix := lines.SplitPair(text(xl), text(yl))
-		xb, yb, _, _ := lines.SplitPair([]byte(text(xl)), []byte(text(yl)))
+		var blkBufS, blkBufB [4]block.Block
+		x, y, blkS := lines.Split(text(xl), text(yl), blkBufS[:0])
+		xb, yb, blkB := lines.Split([]byte(text(xl)), []byte(text(yl)), blkBufB[:0])
 		for _, cfg := range []config.Config{
 			{Mode: config.ModeMinimal},
 			{Mode: config.ModeDefault},
@@ -252,12 +258,12 @@ func TestDiffLinesMatchesDiff(t *testing.T) {
 		} {
 			rx, ry := Diff(xl, yl, cfg)
 			want := render(rx, ry, len(xl), len(yl))
-			rx, ry = DiffLines(&x, &y, prefix, suffix, cfg)
+			rx, ry = DiffLines(&x, &y, blkS, cfg)
 			got := render(rx, ry, x.Len(), y.Len())
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Fatalf("DiffLines(%q, %q) differs from Diff [-want,+got]:\n%s", xl, yl, diff)
 			}
-			rx, ry = DiffLines(&xb, &yb, prefix, suffix, cfg)
+			rx, ry = DiffLines(&xb, &yb, blkB, cfg)
 			got = render(rx, ry, xb.Len(), yb.Len())
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Fatalf("DiffLines([]byte(%q), []byte(%q)) differs from Diff [-want,+got]:\n%s", xl, yl, diff)
@@ -408,4 +414,55 @@ func render(rx, ry rvecs.Vec, n, m int) string {
 		}
 	}
 	return sb.String()
+}
+
+func TestParallelSplit(t *testing.T) {
+	bs := []block.Block{
+		{X0: 0, X1: 64, Y0: 0, Y1: 64},
+		{X0: 64, X1: 65, Y0: 64, Y1: 65},
+		{X0: 90, X1: 150, Y0: 90, Y1: 150},
+	}
+	if got := parallelSplit(bs, 100); got != 1 {
+		t.Fatalf("parallelSplit = %d, want 1", got)
+	}
+	if got := parallelSplit(bs, 1000); got != 0 {
+		t.Fatalf("parallelSplit(minElems=1000) = %d, want 0", got)
+	}
+}
+
+type blockSolverFunc func(rx, ry rvecs.Vec, b block.Block)
+
+func (f blockSolverFunc) solveBlock(rx, ry rvecs.Vec, b block.Block) { f(rx, ry, b) }
+
+// Include adjacent blocks that share a 64-bit word (10..40 and 50..70 both
+// touch word 0) to exercise scratch-bitvector merging under -race.
+func TestSolveBlocks(t *testing.T) {
+	bs := []block.Block{
+		{X0: 10, X1: 40, Y0: 5, Y1: 35},
+		{X0: 50, X1: 70, Y0: 45, Y1: 65},
+		{X0: 130, X1: 160, Y0: 125, Y1: 155},
+	}
+	for _, minElems := range []int{1, 10_000} {
+		rx, ry := rvecs.Make(200, 200)
+		solveBlocks(rx, ry, blockSolverFunc(func(rx, ry rvecs.Vec, b block.Block) {
+			rx.SetRange(b.X0, b.X1)
+			ry.SetRange(b.Y0, b.Y1)
+		}), bs, minElems)
+		for i := range 200 {
+			wantX, wantY := false, false
+			for _, b := range bs {
+				if i >= b.X0 && i < b.X1 {
+					wantX = true
+				}
+				if i >= b.Y0 && i < b.Y1 {
+					wantY = true
+				}
+			}
+			if rx.Get(i) != wantX || ry.Get(i) != wantY {
+				rvecs.Release(rx, ry)
+				t.Fatalf("minElems=%d index %d: got (%v,%v), want (%v,%v)", minElems, i, rx.Get(i), ry.Get(i), wantX, wantY)
+			}
+		}
+		rvecs.Release(rx, ry)
+	}
 }

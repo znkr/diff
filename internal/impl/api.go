@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"hash/maphash"
 
+	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/config"
 	"znkr.io/diff/internal/lines"
 	"znkr.io/diff/internal/rvecs"
@@ -28,36 +29,39 @@ import (
 func Diff[T comparable](x, y []T, cfg config.Config) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
 
-	smin, smax, tmin, tmax := trimBounds(x, y, 0, len(x), 0, len(y))
-	if markTrivial(rx, ry, smin, smax, tmin, tmax) {
+	b := trimBounds(x, y, block.Make(0, 0, len(x), len(y)))
+	if markTrivial(rx, ry, b) {
+		return
+	}
+	if cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+		markSingle(rx, ry, b, func(s, t int) bool { return x[s] == y[t] })
 		return
 	}
 
 	// Preprocess x and y to reduce the problem size and to work with integer
 	// IDs instead of Ts. This is only possible for comparable types, because
 	// assigning IDs hashes and compares Ts.
-	p := preprocess(rx, ry, smin, smax, tmin, tmax, x, y)
+	p := preprocess(rx, ry, x, y, b)
 	diffInt(rx, ry, &p, cfg)
 	p.release()
 	return rx, ry
 }
 
-// DiffLines compares the lines of x and y and returns the changes necessary to
-// convert from one to the other. prefix and suffix are the number of lines in
-// the longest common prefix and suffix of x and y, as returned by
-// [lines.SplitPair]; DiffLines doesn't compare them.
-func DiffLines(x, y *lines.Lines, prefix, suffix int, cfg config.Config) (rx, ry rvecs.Vec) {
-	n, m := x.Len(), y.Len()
-	rx, ry = rvecs.Make(n, m)
-
-	smin, smax, tmin, tmax := prefix, n-suffix, prefix, m-suffix
-	if markTrivial(rx, ry, smin, smax, tmin, tmax) {
-		return
+// DiffLines compares the lines of x and y within each active block of active
+// (as returned by [lines.Split]), leaving all lines outside the active blocks
+// marked unchanged. Each block in active must already have its common prefix
+// and suffix lines trimmed.
+func DiffLines(x, y *lines.Lines, active []block.Block, cfg config.Config) (rx, ry rvecs.Vec) {
+	rx, ry = rvecs.Make(x.Len(), y.Len())
+	if len(active) == 0 {
+		return rx, ry
 	}
-
-	p := preprocessLines(rx, ry, smin, smax, tmin, tmax, x, y)
-	diffInt(rx, ry, &p, cfg)
-	p.release()
+	s := lineDiff{x: *x, y: *y, cfg: cfg}
+	if len(active) == 1 {
+		s.solveBlock(rx, ry, active[0])
+		return rx, ry
+	}
+	solveBlocks(rx, ry, s, active, 4096)
 	return rx, ry
 }
 
@@ -70,7 +74,7 @@ func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry 
 	rx, ry = rvecs.Make(len(x), len(y))
 	var s solverFunc[T]
 	s.init(x, y, rx, ry)
-	s.solve(0, len(x), 0, len(y), cfg.Mode == config.ModeMinimal, eq)
+	s.solve(block.Make(0, 0, len(x), len(y)), cfg.Mode == config.ModeMinimal, eq)
 	s.release()
 	return rx, ry
 }
@@ -80,12 +84,16 @@ func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry 
 func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Config) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
 
-	smin, smax, tmin, tmax := trimBoundsEq(x, y, 0, len(x), 0, len(y), h.Equal)
-	if markTrivial(rx, ry, smin, smax, tmin, tmax) {
+	b := trimBoundsEq(x, y, block.Make(0, 0, len(x), len(y)), h.Equal)
+	if markTrivial(rx, ry, b) {
+		return
+	}
+	if cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+		markSingle(rx, ry, b, func(s, t int) bool { return h.Equal(x[s], y[t]) })
 		return
 	}
 
-	p := preprocessHash(rx, ry, smin, smax, tmin, tmax, x, y, h)
+	p := preprocessHash(rx, ry, x, y, b, h)
 	diffInt(rx, ry, &p, cfg)
 	p.release()
 	return rx, ry
@@ -94,104 +102,66 @@ func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Config) (rx, ry r
 // diffInt computes the diff of the preprocessed inputs in p in the mode given by
 // cfg and records the result in rx and ry.
 func diffInt(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
-	smin, smax, tmin, tmax := trimBounds(p.x0, p.y0, 0, len(p.x0), 0, len(p.y0))
-	if markTrivialIndexed(rx, ry, p.xidx, p.yidx, smin, smax, tmin, tmax) {
+	b := trimBounds(p.x0, p.y0, block.Make(0, 0, len(p.x0), len(p.y0)))
+	if markTrivialIndexed(rx, ry, p.xidx, p.yidx, b) {
 		return
 	}
+	if cfg.Mode == config.ModeFast {
+		// Fast mode uses patience diff.
+		active := splitAtAnchors(p.x0, p.y0, b, p.nanchors, p.counts)
+		for _, a := range active {
+			rx.SetSorted(p.xidx[a.X0:a.X1])
+			ry.SetSorted(p.yidx[a.Y0:a.Y1])
+		}
+		blockPool.Put(active)
+		return
+	}
+
+	totalDiag := b.Size()
+	var s solverInt
+	s.init(p.x0, p.y0, p.xidx, p.yidx, rx, ry, totalDiag)
+
 	switch cfg.Mode {
 	case config.ModeMinimal:
-		diffMinimal(rx, ry, smin, smax, tmin, tmax, p.x0, p.y0, p.xidx, p.yidx)
+		s.solveTrimmed(b, true)
 
 	case config.ModeDefault:
-		diffDefault(rx, ry, smin, smax, tmin, tmax, p.x0, p.y0, p.xidx, p.yidx, p.counts, p.nanchors, cfg.ForceAnchoringHeuristic)
-
-	case config.ModeFast:
-		diffFast(rx, ry, smin, smax, tmin, tmax, p.x0, p.y0, p.xidx, p.yidx, p.counts, p.nanchors)
+		// Heuristic (ANCHORING): If the input is too large and we have found
+		// anchors, use the anchoring heuristic. This provides a significant
+		// performance boost and provides more optimal results than the other
+		// heuristics.
+		if p.nanchors > 0 && totalDiag > anchoringHeuristicMinInputLen || cfg.ForceAnchoringHeuristic {
+			active := splitAtAnchors(p.x0, p.y0, b, p.nanchors, p.counts)
+			s.maxDiag = maxBlockDiag(active)
+			for _, a := range active {
+				s.solveTrimmed(a, false)
+			}
+			blockPool.Put(active)
+		} else {
+			s.solveTrimmed(b, false)
+		}
 
 	default:
+		s.release()
 		panic(fmt.Sprintf("unknown mode: %v", cfg.Mode))
 	}
-}
-
-func diffMinimal(rx, ry rvecs.Vec, smin0, smax0, tmin0, tmax0 int, x0, y0 []int, xidx, yidx []int) {
-	var s solverInt
-	s.init(x0, y0, xidx, yidx, rx, ry, (smax0-smin0)+(tmax0-tmin0))
-	s.solveTrimmed(smin0, smax0, tmin0, tmax0, true)
 	s.release()
 }
 
-func diffDefault(rx, ry rvecs.Vec, smin0, smax0, tmin0, tmax0 int, x0, y0 []int, xidx, yidx []int, counts []int, nanchors int, forceAnchoring bool) {
-	totalDiag := (smax0 - smin0) + (tmax0 - tmin0)
-	var s solverInt
-	s.init(x0, y0, xidx, yidx, rx, ry, totalDiag)
-	defer s.release()
-
-	// Heuristic (ANCHORING): If the input is too large and we have found
-	// anchors, use the anchoring heuristic. This provides a significant
-	// performance boost and provides more optimal results than the other
-	// heuristics.
-	anchoring := nanchors > 0 && totalDiag > anchoringHeuristicMinInputLen
-	if anchoring || forceAnchoring {
-		segments := segments(smin0, smax0, tmin0, tmax0, nanchors, counts, x0, y0)
-		done := segments[0]
-		for _, anchor := range segments[1:] {
-			if anchor.s < done.s {
-				// Already handled scanning forward from earlier match.
-				continue
-			}
-
-			start := anchor
-			for start.s > done.s && start.t > done.t && x0[start.s-1] == y0[start.t-1] {
-				start.s--
-				start.t--
-			}
-			end := anchor
-			for end.s < smax0 && end.t < tmax0 && x0[end.s] == y0[end.t] {
-				end.s++
-				end.t++
-			}
-
-			s.solve(done.s, start.s, done.t, start.t, false)
-
-			if end.s >= smax0 && end.t >= tmax0 {
-				break
-			}
-
-			done = end
-		}
-	} else {
-		s.solveTrimmed(smin0, smax0, tmin0, tmax0, false)
-	}
+type lineDiff struct {
+	x, y lines.Lines
+	cfg  config.Config
 }
 
-func diffFast(rx, ry rvecs.Vec, smin0, smax0, tmin0, tmax0 int, x0, y0 []int, xidx, yidx []int, counts []int, nanchors int) {
-	// Fast mode uses patience diff.
-	segments := segments(smin0, smax0, tmin0, tmax0, nanchors, counts, x0, y0)
-	done := segments[0]
-	for _, anchor := range segments[1:] {
-		if anchor.s < done.s {
-			// Already handled scanning forward from earlier match.
-			continue
-		}
-
-		start := anchor
-		for start.s > done.s && start.t > done.t && x0[start.s-1] == y0[start.t-1] {
-			start.s--
-			start.t--
-		}
-		end := anchor
-		for end.s < smax0 && end.t < tmax0 && x0[end.s] == y0[end.t] {
-			end.s++
-			end.t++
-		}
-
-		rx.SetSorted(xidx[done.s:start.s])
-		ry.SetSorted(yidx[done.t:start.t])
-
-		if end.s >= smax0 && end.t >= tmax0 {
-			break
-		}
-
-		done = end
+func (d lineDiff) solveBlock(rx, ry rvecs.Vec, b block.Block) {
+	if markTrivial(rx, ry, b) {
+		return
 	}
+	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+		markSingle(rx, ry, b, func(s, t int) bool { return d.x.Line(s) == d.y.Line(t) })
+		return
+	}
+	p := preprocessLines(rx, ry, &d.x, &d.y, b)
+	diffInt(rx, ry, &p, d.cfg)
+	p.release()
 }

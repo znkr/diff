@@ -17,9 +17,11 @@ package impl
 import (
 	"math/rand/v2"
 	"testing"
+
+	"znkr.io/diff/internal/block"
 )
 
-func TestSegments(t *testing.T) {
+func TestSplitAtAnchors(t *testing.T) {
 	rng := rand.New(rand.NewPCG(5, 6))
 	for iter := range 4000 {
 		// IDs below 8 are anchors if they occur once in x and once in y.
@@ -49,32 +51,51 @@ func TestSegments(t *testing.T) {
 			}
 		}
 
-		// Callers strip the common prefix and suffix of x and y. segments
+		// Callers strip the common prefix and suffix of x and y. splitAtAnchors
 		// also works for other ranges, in which an anchor's match can be
 		// outside the range of the other input.
-		smin, smax, tmin, tmax := trimBounds(x, y, 0, len(x), 0, len(y))
+		b := trimBounds(x, y, block.Make(0, 0, len(x), len(y)))
 		if iter%2 == 1 {
-			smin = rng.IntN(len(x) + 1)
-			smax = smin + rng.IntN(len(x)-smin+1)
-			tmin = rng.IntN(len(y) + 1)
-			tmax = tmin + rng.IntN(len(y)-tmin+1)
+			b.X0 = rng.IntN(len(x) + 1)
+			b.X1 = b.X0 + rng.IntN(len(x)-b.X0+1)
+			b.Y0 = rng.IntN(len(y) + 1)
+			b.Y1 = b.Y0 + rng.IntN(len(y)-b.Y0+1)
 		}
-		got := segments(smin, smax, tmin, tmax, nanchors, counts, x, y)
+		smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
+		active := splitAtAnchors(x, y, b, nanchors, counts)
 
-		if first, last := got[0], got[len(got)-1]; first != (pair{smin, tmin}) || last != (pair{smax, tmax}) {
-			t.Fatalf("segments(%v, %v) = %v, want sentinels {%d %d} and {%d %d}", x, y, got, smin, tmin, smax, tmax)
-		}
-		anchors := got[1 : len(got)-1]
-		for i, p := range anchors {
-			if p.s < smin || p.s >= smax || p.t < tmin || p.t >= tmax || x[p.s] != y[p.t] || counts[x[p.s]] != 1+4 {
-				t.Fatalf("segments(%v, %v) = %v: pair %d isn't an anchor", x, y, got, i+1)
+		// Verify every active block is non-empty and ordered, every complement
+		// span is an exact match, and all LIS anchors are matched.
+		px, py := smin, tmin
+		matchedAnchors := 0
+		checkMatch := func(mx, my, n int) {
+			for k := range n {
+				if x[mx+k] != y[my+k] {
+					t.Fatalf("splitAtAnchors(%v, %v) matched unequal elements at (%d,%d)", x, y, mx+k, my+k)
+				}
+				if counts[x[mx+k]] == 1+4 {
+					matchedAnchors++
+				}
 			}
-			if i > 0 && (p.s <= anchors[i-1].s || p.t <= anchors[i-1].t) {
-				t.Fatalf("segments(%v, %v) = %v isn't increasing", x, y, got)
-			}
 		}
-		if want := longestAnchorSequence(x[:smax], y[:tmax], smin, tmin, counts); len(anchors) != want {
-			t.Fatalf("segments(%v, %v) = %v has %d anchors, want %d", x, y, got, len(got)-2, want)
+		for _, a := range active {
+			if a.X0 < px || a.Y0 < py || a.X1 < a.X0 || a.Y1 < a.Y0 || a.X1 > smax || a.Y1 > tmax || (a.X0 == a.X1 && a.Y0 == a.Y1) {
+				t.Fatalf("splitAtAnchors(%v, %v) invalid active block %+v in [%d,%d)x[%d,%d)", x, y, a, smin, smax, tmin, tmax)
+			}
+			if a.X0-px != a.Y0-py {
+				t.Fatalf("splitAtAnchors(%v, %v) unequal matched span before %+v: dx=%d dy=%d", x, y, a, a.X0-px, a.Y0-py)
+			}
+			checkMatch(px, py, a.X0-px)
+			px, py = a.X1, a.Y1
+		}
+		if smax-px != tmax-py {
+			t.Fatalf("splitAtAnchors(%v, %v) unequal trailing matched span: dx=%d dy=%d", x, y, smax-px, tmax-py)
+		}
+		checkMatch(px, py, smax-px)
+		blockPool.Put(active)
+
+		if want := longestAnchorSequence(x[:smax], y[:tmax], smin, tmin, counts); matchedAnchors != want {
+			t.Fatalf("splitAtAnchors(%v, %v) matched %d anchors, want %d", x, y, matchedAnchors, want)
 		}
 	}
 }
@@ -82,14 +103,15 @@ func TestSegments(t *testing.T) {
 // longestAnchorSequence returns the length of the longest sequence of anchors
 // in x[smin:] and y[tmin:] that is increasing in x and y.
 func longestAnchorSequence(x, y []int, smin, tmin int, counts []int) int {
-	var ps []pair
+	type pos struct{ s, t int }
+	var ps []pos
 	for s := smin; s < len(x); s++ {
 		if counts[x[s]] != 1+4 {
 			continue
 		}
 		for t := tmin; t < len(y); t++ {
 			if y[t] == x[s] {
-				ps = append(ps, pair{s, t})
+				ps = append(ps, pos{s, t})
 			}
 		}
 	}
