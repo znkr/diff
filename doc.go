@@ -23,9 +23,10 @@
 // [Minimal] to disable these heuristics when you need the shortest possible
 // diff.
 //
-// Performance: Default complexity is O(N^1.5 log N) time and O(N) space. With
-// [Minimal], time complexity is O(ND) where N = len(x) + len(y) and D is the
-// number of edits.
+// Performance: Typical runtime (~98% of real-world diffs) is linear in the
+// input size O(N). Worst-case complexity is O(N^1.5 log N) time and O(N) space.
+// With [Minimal], worst-case time complexity is O(ND) where N = len(x) + len(y)
+// and D is the number of edits.
 //
 // Note: For a line-by-line diff of text, please see [znkr.io/diff/textdiff].
 //

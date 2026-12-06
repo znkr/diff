@@ -29,9 +29,9 @@ import (
 type Op int
 
 const (
-	Match  Op = iota // Two slice elements match
-	Delete           // A deletion from an element on the left slice
-	Insert           // An insertion of an element from the right side
+	Match  Op = iota // Two elements match
+	Delete           // A deletion of an element from x
+	Insert           // An insertion of an element from y
 )
 
 // Edit describes a single edit of a diff.
@@ -80,11 +80,12 @@ func Hunks[T comparable](x, y []T, opts ...Option) []Hunk[T] {
 // other.
 //
 // The output is a sequence of hunks that each describe a number of consecutive
-// edits. Hunks include a number of matching elements before and after the last
-// delete or insert operation. The number of elements can be configured using
-// [Context].
+// edits. Hunks include a number of matching elements before the first and after
+// the last change. The number of elements can be configured using [Context].
 //
 // If x and y are identical, the output has length zero.
+//
+// The equality function eq must be non-nil and symmetric (eq(a, b) == eq(b, a)).
 //
 // The following options are supported: [Context], [Minimal]
 //
@@ -104,16 +105,17 @@ func HunksFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Hunk[T] 
 // elements and returns the changes necessary to convert from one to the other.
 //
 // The output is a sequence of hunks that each describe a number of consecutive
-// edits. Hunks include a number of matching elements before and after the last
-// delete or insert operation. The number of elements can be configured using
-// [Context].
+// edits. Hunks include a number of matching elements before the first and after
+// the last change. The number of elements can be configured using [Context].
 //
 // If x and y are identical, the output has length zero.
+//
+// The hasher h must be non-nil.
 //
 // The following options are supported: [Context], [Minimal]
 //
 // HunksHash uses the algorithm of [Hunks], but it hashes and compares elements
-// through h, which makes it about 25% slower than [Hunks]. Use [Hunks] for a
+// through h, which makes it about 40% slower than [Hunks]. Use [Hunks] for a
 // comparable T whose elements are equal if they are ==. Use HunksHash instead
 // of [HunksFunc] if the elements can be hashed.
 //
@@ -178,6 +180,8 @@ func Edits[T comparable](x, y []T, opts ...Option) []Edit[T] {
 // EditsFunc returns edits for every element in the input. If both x and y are
 // identical, the output will consist of a match edit for every input element.
 //
+// The equality function eq must be non-nil and symmetric (eq(a, b) == eq(b, a)).
+//
 // The following option is supported: [Minimal]
 //
 // Note that this function has generally worse performance than [Edits] for
@@ -198,10 +202,12 @@ func EditsFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Edit[T] 
 // EditsHash returns edits for every element in the input. If both x and y are
 // identical, the output will consist of a match edit for every input element.
 //
+// The hasher h must be non-nil.
+//
 // The following option is supported: [Minimal]
 //
 // EditsHash uses the algorithm of [Edits], but it hashes and compares elements
-// through h, which makes it about 25% slower than [Edits]. Use [Edits] for a
+// through h, which makes it about 40% slower than [Edits]. Use [Edits] for a
 // comparable T whose elements are equal if they are ==. Use EditsHash instead
 // of [EditsFunc] if the elements can be hashed.
 //

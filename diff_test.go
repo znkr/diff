@@ -608,6 +608,80 @@ func TestFastDeprecated(t *testing.T) {
 	mustPanic("EditsFunc", func() { EditsFunc(x, y, eq, Fast()) })
 }
 
+func TestOptionValidationAndEdgeCases(t *testing.T) {
+	x := []int{1, 2, 3, 4, 5}
+	y := []int{1, 9, 3, 4, 5}
+	eq := func(a, b int) bool { return a == b }
+	var h maphash.ComparableHasher[int]
+
+	// Nil options are ignored everywhere.
+	if d := cmp.Diff(Hunks(x, y, Context(1)), Hunks(x, y, nil, Context(1), nil)); d != "" {
+		t.Errorf("Hunks with nil options differs:\n%s", d)
+	}
+	if d := cmp.Diff(Edits(x, y), Edits(x, y, nil)); d != "" {
+		t.Errorf("Edits with nil option differs:\n%s", d)
+	}
+
+	// Negative Context is clamped to 0.
+	if d := cmp.Diff(Hunks(x, y, Context(0)), Hunks(x, y, Context(-5))); d != "" {
+		t.Errorf("Hunks(Context(-5)) != Hunks(Context(0)):\n%s", d)
+	}
+
+	// Disallowed options and nil callbacks panic eagerly (even on empty slices).
+	mustPanic := func(name string, fn func()) {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Errorf("%s did not panic", name)
+			}
+		}()
+		fn()
+	}
+	mustPanic("Edits+Context", func() { Edits(x, y, Context(1)) })
+	mustPanic("EditsFunc+Context", func() { EditsFunc(x, y, eq, Context(1)) })
+	mustPanic("EditsHash+Context", func() { EditsHash(x, y, h, Context(1)) })
+	mustPanic("HunksFunc+nil-eq-empty", func() { HunksFunc[int](nil, nil, nil) })
+	mustPanic("EditsFunc+nil-eq-empty", func() { EditsFunc[int](nil, nil, nil) })
+	mustPanic("HunksHash+nil-hasher-empty", func() { HunksHash[int](nil, nil, nil) })
+	mustPanic("EditsHash+nil-hasher-empty", func() { EditsHash[int](nil, nil, nil) })
+}
+
+func TestFuncCustomEq(t *testing.T) {
+	// Compare strings case-insensitively (non-== equivalence relation).
+	eq := func(a, b string) bool {
+		return len(a) == len(b) && (a == b || (a[0]|0x20) == (b[0]|0x20) && a[1:] == b[1:])
+	}
+	x := []string{"Alpha", "Beta", "Gamma"}
+	y := []string{"alpha", "Delta", "gamma"}
+	got := EditsFunc(x, y, eq)
+	want := []Edit[string]{
+		{Op: Match, PosX: 0, PosY: 0, X: "Alpha", Y: "alpha"},
+		{Op: Delete, PosX: 1, PosY: -1, X: "Beta"},
+		{Op: Insert, PosX: -1, PosY: 1, Y: "Delta"},
+		{Op: Match, PosX: 2, PosY: 2, X: "Gamma", Y: "gamma"},
+	}
+	if d := cmp.Diff(want, got); d != "" {
+		t.Errorf("EditsFunc custom eq mismatch (-want, +got):\n%s", d)
+	}
+}
+
+func TestOpString(t *testing.T) {
+	tests := []struct {
+		op   Op
+		want string
+	}{
+		{Match, "Match"},
+		{Delete, "Delete"},
+		{Insert, "Insert"},
+		{Op(99), "Op(99)"},
+	}
+	for _, tt := range tests {
+		if got := tt.op.String(); got != tt.want {
+			t.Errorf("Op(%d).String() = %q, want %q", tt.op, got, tt.want)
+		}
+	}
+}
+
 type spec struct {
 	N, M int // Length of x and y respectively
 	D    int // Number of edits (besides edits due to size differences)

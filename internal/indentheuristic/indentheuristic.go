@@ -29,15 +29,15 @@
 //
 // The heuristics use these degrees of freedom to achieve the following goals:
 //
-//  1. Group deletions and insertions using (we do this implicitly by how we
+//  1. Group deletions and insertions using (a) (we do this implicitly by how we
 //     construct the diff from the result slices).
 //  2. Make deletion and insertion groups as large as possible by merging
-//     adjacent groups if using.
+//     adjacent groups using (b).
 //  3. If possible align deletions and insertions such that deletions are
-//     followed by insertions without a matching line in between using.
+//     followed by insertions without a matching line in between using (b).
 //  4. If it's not possible to align deletions and insertions, shift beginnings
 //     and ends of deletions / insertion groups to a line that has significance
-//     to humans based on indention at the line and around the line.
+//     to humans based on indentation at the line and around the line.
 //
 // The most intricate piece of these heuristics are in (4) which is based on
 // human rated diffs.
