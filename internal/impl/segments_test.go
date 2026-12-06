@@ -52,7 +52,7 @@ func TestSegments(t *testing.T) {
 		// Callers strip the common prefix and suffix of x and y. segments
 		// also works for other ranges, in which an anchor's match can be
 		// outside the range of the other input.
-		smin, smax, tmin, tmax := findChangeBounds(x, y)
+		smin, smax, tmin, tmax := trimBounds(x, y, 0, len(x), 0, len(y))
 		if iter%2 == 1 {
 			smin = rng.IntN(len(x) + 1)
 			smax = smin + rng.IntN(len(x)-smin+1)

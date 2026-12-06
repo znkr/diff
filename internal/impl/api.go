@@ -28,8 +28,8 @@ import (
 func Diff[T comparable](x, y []T, cfg config.Diff) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
 
-	smin, smax, tmin, tmax := findChangeBounds(x, y)
-	if handleTrivialBounds(rx, ry, smin, smax, tmin, tmax) {
+	smin, smax, tmin, tmax := trimBounds(x, y, 0, len(x), 0, len(y))
+	if markTrivial(rx, ry, smin, smax, tmin, tmax) {
 		return
 	}
 
@@ -51,11 +51,41 @@ func DiffLines(x, y *lines.Lines, prefix, suffix int, cfg config.Diff) (rx, ry r
 	rx, ry = rvecs.Make(n, m)
 
 	smin, smax, tmin, tmax := prefix, n-suffix, prefix, m-suffix
-	if handleTrivialBounds(rx, ry, smin, smax, tmin, tmax) {
+	if markTrivial(rx, ry, smin, smax, tmin, tmax) {
 		return
 	}
 
 	p := preprocessLines(rx, ry, smin, smax, tmin, tmax, x, y)
+	run(rx, ry, &p, cfg)
+	p.release()
+	return rx, ry
+}
+
+// DiffFunc compares the contents of x and y and returns the changes necessary
+// to convert from one to the other.
+//
+// Note that this function has generally worse performance than [Diff] for diffs
+// with many changes.
+func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Diff) (rx, ry rvecs.Vec) {
+	rx, ry = rvecs.Make(len(x), len(y))
+	var s solverFunc[T]
+	s.init(x, y, rx, ry)
+	s.solve(0, len(x), 0, len(y), cfg.Mode == config.ModeMinimal, eq)
+	s.release()
+	return rx, ry
+}
+
+// DiffHash compares the contents of x and y with h and returns the changes
+// necessary to convert from one to the other.
+func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Diff) (rx, ry rvecs.Vec) {
+	rx, ry = rvecs.Make(len(x), len(y))
+
+	smin, smax, tmin, tmax := trimBoundsEq(x, y, 0, len(x), 0, len(y), h.Equal)
+	if markTrivial(rx, ry, smin, smax, tmin, tmax) {
+		return
+	}
+
+	p := preprocessHash(rx, ry, smin, smax, tmin, tmax, x, y, h)
 	run(rx, ry, &p, cfg)
 	p.release()
 	return rx, ry
@@ -79,118 +109,26 @@ func run(rx, ry rvecs.Vec, p *preprocessed, cfg config.Diff) {
 	}
 }
 
-// DiffFunc compares the contents of x and y and returns the changes necessary
-// to convert from one to the other.
-//
-// Note that this function has generally worse performance than [Diff] for diffs
-// with many changes.
-func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Diff) (rx, ry rvecs.Vec) {
-	var m myers[T]
-	m.rx, m.ry = rvecs.Make(len(x), len(y))
-	// init strips the common prefix and suffix, and compare handles an empty x
-	// or y.
-	smin, smax, tmin, tmax := m.init(x, y, eq)
-	m.compare(smin, smax, tmin, tmax, cfg.Mode == config.ModeMinimal, eq)
-	m.release()
-	return m.rx, m.ry
-}
-
-// DiffHash compares the contents of x and y with h and returns the changes
-// necessary to convert from one to the other.
-func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Diff) (rx, ry rvecs.Vec) {
-	rx, ry = rvecs.Make(len(x), len(y))
-
-	smin, smax, tmin, tmax := findChangeBoundsHash(x, y, h)
-	if handleTrivialBounds(rx, ry, smin, smax, tmin, tmax) {
-		return
-	}
-
-	p := preprocessHash(rx, ry, smin, smax, tmin, tmax, x, y, h)
-	run(rx, ry, &p, cfg)
-	p.release()
-	return rx, ry
-}
-
-// findChangeBounds returns the upper and lower bounds for the changed portion
-// of the inputs.
-func findChangeBounds[T comparable](x, y []T) (smin, smax, tmin, tmax int) {
-	smin, tmin = 0, 0
-	smax, tmax = len(x), len(y)
-
-	// Strip common prefix.
-	for smin < smax && tmin < tmax && x[smin] == y[tmin] {
-		smin++
-		tmin++
-	}
-
-	// Strip common suffix.
-	for smax > smin && tmax > tmin && x[smax-1] == y[tmax-1] {
-		smax--
-		tmax--
-	}
-
-	return
-}
-
-// findChangeBoundsHash returns the upper and lower bounds for the changed
-// portion of the inputs, comparing elements with h.
-func findChangeBoundsHash[T any](x, y []T, h maphash.Hasher[T]) (smin, smax, tmin, tmax int) {
-	smin, tmin = 0, 0
-	smax, tmax = len(x), len(y)
-
-	// Strip common prefix.
-	for smin < smax && tmin < tmax && h.Equal(x[smin], y[tmin]) {
-		smin++
-		tmin++
-	}
-
-	// Strip common suffix.
-	for smax > smin && tmax > tmin && h.Equal(x[smax-1], y[tmax-1]) {
-		smax--
-		tmax--
-	}
-
-	return
-}
-
-// handleTrivialBounds handles trivial bounds. It returns true if the bounds are
-// trivial.
-func handleTrivialBounds(rx, ry rvecs.Vec, smin, smax, tmin, tmax int) bool {
-	switch {
-	case smin != smax && tmin == tmax:
-		rx.SetRange(smin, smax)
-		return true
-	case smin == smax && tmin != tmax:
-		ry.SetRange(tmin, tmax)
-		return true
-	case smin == smax && tmin == tmax:
-		return true
-	default:
-		return false
-	}
-}
-
 func diffMinimal(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int) {
-	var m myersInt
-	m.xidx, m.yidx = xidx, yidx
-	m.rx, m.ry = rx, ry
-	smin0, smax0, tmin0, tmax0 := m.init(x0, y0)
-	m.compare(smin0, smax0, tmin0, tmax0, true)
-	m.release()
+	smin0, smax0, tmin0, tmax0 := trimBounds(x0, y0, 0, len(x0), 0, len(y0))
+	var s solverInt
+	s.init(x0, y0, xidx, yidx, rx, ry, (smax0-smin0)+(tmax0-tmin0))
+	s.solveTrimmed(smin0, smax0, tmin0, tmax0, true)
+	s.release()
 }
 
 func diffDefault(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int, counts []int, nanchors int, forceAnchoring bool) {
-	var m myersInt
-	m.xidx, m.yidx = xidx, yidx
-	m.rx, m.ry = rx, ry
-	smin0, smax0, tmin0, tmax0 := m.init(x0, y0)
-	defer m.release()
+	smin0, smax0, tmin0, tmax0 := trimBounds(x0, y0, 0, len(x0), 0, len(y0))
+	totalDiag := (smax0 - smin0) + (tmax0 - tmin0)
+	var s solverInt
+	s.init(x0, y0, xidx, yidx, rx, ry, totalDiag)
+	defer s.release()
 
 	// Heuristic (ANCHORING): If the input is too large and we have found
 	// anchors, use the anchoring heuristic. This provides a significant
 	// performance boost and provides more optimal results than the other
 	// heuristics.
-	anchoring := nanchors > 0 && (smax0-smin0)+(tmax0-tmin0) > anchoringHeuristicMinInputLen
+	anchoring := nanchors > 0 && totalDiag > anchoringHeuristicMinInputLen
 	if anchoring || forceAnchoring {
 		segments := segments(smin0, smax0, tmin0, tmax0, nanchors, counts, x0, y0)
 		done := segments[0]
@@ -211,7 +149,7 @@ func diffDefault(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int, counts []int,
 				end.t++
 			}
 
-			m.compare(done.s, start.s, done.t, start.t, false)
+			s.solve(done.s, start.s, done.t, start.t, false)
 
 			if end.s >= smax0 && end.t >= tmax0 {
 				break
@@ -220,13 +158,13 @@ func diffDefault(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int, counts []int,
 			done = end
 		}
 	} else {
-		m.compare(smin0, smax0, tmin0, tmax0, false)
+		s.solveTrimmed(smin0, smax0, tmin0, tmax0, false)
 	}
 }
 
 func diffFast(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int, counts []int, nanchors int) {
 	// Fast mode uses patience diff.
-	smin0, smax0, tmin0, tmax0 := findChangeBounds(x0, y0)
+	smin0, smax0, tmin0, tmax0 := trimBounds(x0, y0, 0, len(x0), 0, len(y0))
 	segments := segments(smin0, smax0, tmin0, tmax0, nanchors, counts, x0, y0)
 	done := segments[0]
 	for _, anchor := range segments[1:] {
