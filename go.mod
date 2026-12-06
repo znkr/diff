@@ -2,10 +2,7 @@ module znkr.io/diff
 
 go 1.27.0
 
-tool (
-	golang.org/x/tools/cmd/stringer
-	znkr.io/diff/internal/cmd/specializemyers
-)
+tool golang.org/x/tools/cmd/stringer
 
 require (
 	github.com/google/go-cmp v0.7.0
