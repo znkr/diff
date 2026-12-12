@@ -108,16 +108,16 @@ func TestMyersSplit(t *testing.T) {
 		if smin == smax && tmin == tmax {
 			t.Fatalf("invalid test case: both ranges are empty.")
 		}
-		s0, s1, t0, t1, _, _ := m.myers.split(smin, smax, tmin, tmax, true, eq)
+		r := m.myers.splitMyers(block.Make(smin, tmin, smax, tmax), true, eq)
 
-		gotX := renderSplitResult(x, smin, s0, s1, smax)
-		gotY := renderSplitResult(y, tmin, t0, t1, tmax)
+		gotX := renderSplitResult(x, smin, r.mid.X0, r.mid.X1, smax)
+		gotY := renderSplitResult(y, tmin, r.mid.Y0, r.mid.Y1, tmax)
 		if gotX != tt.wantX || gotY != tt.wantY {
 			t.Errorf("splitting %v, %v -> %v, %v, want %v, %v", tt.inX, tt.inY, gotX, gotY, tt.wantX, tt.wantY)
 		}
 
-		if x[s0:s1] != y[t0:t1] {
-			t.Errorf("splitting %v, %v resulted in inconsistent middle: %v != %v", tt.inX, tt.inY, x[s0:s1], y[t0:t1])
+		if x[r.mid.X0:r.mid.X1] != y[r.mid.Y0:r.mid.Y1] {
+			t.Errorf("splitting %v, %v resulted in inconsistent middle: %v != %v", tt.inX, tt.inY, x[r.mid.X0:r.mid.X1], y[r.mid.Y0:r.mid.Y1])
 		}
 	}
 }
@@ -180,9 +180,9 @@ func TestMyersSplit_largeRandomInputs(t *testing.T) {
 			m, b := initTestSolverFunc(x, y, eq)
 			defer rvecs.Release(m.rx, m.ry)
 			defer m.release()
-			s0, s1, t0, t1, opt0, opt1 := m.myers.split(b.X0, b.X1, b.Y0, b.Y1, false, eq)
-			if !slices.Equal(x[s0:s1], y[t0:t1]) {
-				t.Errorf("splitting resulted in non-matching middle in iteration %d, [s0=%d, s1=%d, t0=%d, t1=%d, opt0=%v, opt1=%v]", i, s0, s1, t0, t1, opt0, opt1)
+			r := m.myers.splitMyers(b, false, eq)
+			if !slices.Equal(x[r.mid.X0:r.mid.X1], y[r.mid.Y0:r.mid.Y1]) {
+				t.Errorf("splitting resulted in non-matching middle in iteration %d, %+v", i, r)
 			}
 		})
 	}
@@ -215,14 +215,14 @@ func TestMyersSplit_largeSimilarInputs(t *testing.T) {
 			m, b := initTestSolverFunc(x, y, eq)
 			defer rvecs.Release(m.rx, m.ry)
 			defer m.release()
-			s0, s1, t0, t1, opt0, opt1 := m.myers.split(b.X0, b.X1, b.Y0, b.Y1, false, eq)
-			if !slices.Equal(x[s0:s1], y[t0:t1]) {
-				t.Errorf("splitting resulted in non-matching middle in iteration %d, [s0=%d, s1=%d, t0=%d, t1=%d, opt0=%v, opt1=%v]", i, s0, s1, t0, t1, opt0, opt1)
+			r := m.myers.splitMyers(b, false, eq)
+			if !slices.Equal(x[r.mid.X0:r.mid.X1], y[r.mid.Y0:r.mid.Y1]) {
+				t.Errorf("splitting resulted in non-matching middle in iteration %d, %+v", i, r)
 			}
 			// The inputs share runs of 25 elements, so the GOOD_DIAGONAL
 			// heuristic finds a middle of at least goodDiagMinLen.
-			if s1-s0 < goodDiagMinLen {
-				t.Errorf("splitting resulted in a middle of %d elements in iteration %d, want at least %d", s1-s0, i, goodDiagMinLen)
+			if r.mid.X1-r.mid.X0 < goodDiagMinLen {
+				t.Errorf("splitting resulted in a middle of %d elements in iteration %d, want at least %d", r.mid.X1-r.mid.X0, i, goodDiagMinLen)
 			}
 		})
 	}
@@ -239,9 +239,9 @@ func FuzzMyersSplit(f *testing.F) {
 			t.Skip("invalid test case: both ranges are empty (e.g. because the inputs are identical)")
 		}
 
-		s0, s1, t0, t1, _, _ := m.myers.split(b.X0, b.X1, b.Y0, b.Y1, optimal, eq)
-		if !slices.Equal(x[s0:s1], y[t0:t1]) {
-			t.Errorf("found a middle that didn't match: %q vs %q", x[s0:s1], y[t0:t1])
+		r := m.myers.splitMyers(b, optimal, eq)
+		if !slices.Equal(x[r.mid.X0:r.mid.X1], y[r.mid.Y0:r.mid.Y1]) {
+			t.Errorf("found a middle that didn't match: %q vs %q", x[r.mid.X0:r.mid.X1], y[r.mid.Y0:r.mid.Y1])
 		}
 	})
 }

@@ -26,29 +26,19 @@ import (
 type myersInt struct {
 	x, y      []int
 	vf, vb    []int
-	vBuf      []int
 	v0        int
 	costLimit int
 }
 
-// prepare configures m to search sub-rectangles of x[b.X0:b.X1] vs y[b.Y0:b.Y1],
-// sizing vBuf for at least max(minDiag, diagonals) so repeated anchor active do
-// not re-allocate while keeping vf/vb tightly sliced to the active block.
+// prepare configures m to search sub-blocks of b, sizing the frontier buffer
+// for at least max(minDiag, diagonals) so repeated anchor active do not
+// re-allocate while keeping vf/vb tightly sliced to the active block.
 func (m *myersInt) prepare(x, y []int, b block.Block, minDiag, costDiag int) {
 	diagonals := b.Size()
 	vlen := diagonals + 3
-	needCap := 2 * (max(minDiag, diagonals) + 3)
-	if cap(m.vBuf) < needCap {
-		if m.vBuf != nil {
-			pool.Ints.Put(m.vBuf[:cap(m.vBuf)])
-		}
-		m.vBuf = pool.Ints.Get(needCap)
-	}
-	buf := m.vBuf[:2*vlen]
+	m.vf, m.vb = allocFrontierBuf(m.vf, vlen, 2*(max(minDiag, diagonals)+3))
 	m.x = x
 	m.y = y
-	m.vf = buf[:vlen]
-	m.vb = buf[vlen:]
 	m.v0 = (b.Y1 - b.X0) + 1
 	if m.costLimit == 0 {
 		m.costLimit = myersCostLimit(max(costDiag, diagonals))
@@ -56,19 +46,18 @@ func (m *myersInt) prepare(x, y []int, b block.Block, minDiag, costDiag int) {
 }
 
 func (m *myersInt) release() {
-	if m.vBuf != nil {
-		pool.Ints.Put(m.vBuf[:cap(m.vBuf)])
-		m.vBuf = nil
-	}
+	pool.Ints.Put(m.vf)
+	m.vf = nil
+	m.vb = nil
 }
 
-// split finds the endpoints of a, potentially empty, sequence of diagonals in
-// the middle of an optimal or heuristic path from (smin, tmin) to (smax, tmax).
-//
-// Important: x[smin:smax] and y[tmin:tmax] must not have a common prefix or
-// suffix and must both be non-empty.
-func (m *myersInt) split(smin, smax, tmin, tmax int, optimal bool) (s0, s1, t0, t1 int, opt0, opt1 bool) {
+// splitMyers splits b using symmetric bidirectional Myers. Both ranges of b
+// must be non-empty with no common prefix or suffix.
+func (m *myersInt) splitMyers(b block.Block, optimal bool) splitResult {
+	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
 	N, M := smax-smin, tmax-tmin
+	x, y := m.x[:smax], m.y[:tmax]
+	xb, yb := m.x[smin:], m.y[tmin:]
 	vf, vb := m.vf, m.vb
 	v0 := m.v0
 
@@ -77,91 +66,97 @@ func (m *myersInt) split(smin, smax, tmin, tmax int, optimal bool) (s0, s1, t0, 
 	fmin, fmax := fmid, fmid
 	bmin, bmax := bmid, bmid
 	odd := (N-M)%2 != 0
+	smin1 := smin + 1
 
 	vf[v0+fmid] = smin
 	vb[v0+bmid] = smax
+	nextGoodDiag := goodDiagCostLimit
 	for d := 1; ; d++ {
 		fmin = stepFrontierLo(vf, v0, fmin, kmin, math.MinInt)
 		fmax = stepFrontierHi(vf, v0, fmax, kmax, math.MinInt)
-		fs0, fs1, ft0, ft1, flongest, found := m.forward(fmin, fmax, bmin, bmax, smax, tmax, odd)
-		if found {
-			return fs0, fs1, ft0, ft1, true, true
+		myersSweepForward(x, y, vf[v0+fmin-1:v0+fmax+2], fmin-1)
+		if odd {
+			if ovLo, ovHi := max(fmin, bmin), min(fmax, bmax); ovLo <= ovHi {
+				if mid, found := myersFindOverlapForward(vf, vb, v0, ovLo, ovHi); found {
+					return splitResult{mid: mid, opt0: true, opt1: true}
+				}
+			}
 		}
 
 		bmin = stepFrontierLo(vb, v0, bmin, kmin, math.MaxInt)
 		bmax = stepFrontierHi(vb, v0, bmax, kmax, math.MaxInt)
-		bs0, bs1, bt0, bt1, blongest, found := m.backward(bmin, bmax, fmin, fmax, smin, tmin, !odd)
-		if found {
-			return bs0, bs1, bt0, bt1, true, true
+		myersSweepBackward(xb, yb, vb[v0+bmin-1:v0+bmax+2], bmin-1-fmid, smin1)
+		if !odd {
+			if ovLo, ovHi := max(bmin, fmin), min(bmax, fmax); ovLo <= ovHi {
+				if mid, found := myersFindOverlapBackward(vb, vf, v0, ovLo, ovHi); found {
+					return splitResult{mid: mid, opt0: true, opt1: true}
+				}
+			}
 		}
 
 		if optimal {
 			continue
 		}
 
-		// Heuristic (GOOD_DIAGONAL): If we're over the cost limit for this
-		// heuristic, accept a good diagonal to split the search space.
-		if max(flongest, blongest) >= goodDiagMinLen && d >= goodDiagCostLimit {
-			if s0, s1, t0, t1, opt0, opt1, ok := myersGoodDiagonal(vf, vb, v0, fmin, fmax, bmin, bmax, fmid, bmid, smin, smax, tmin, tmax, d); ok {
-				return s0, s1, t0, t1, opt0, opt1
+		// Heuristic (GOOD_DIAGONAL): Once d reaches goodDiagCostLimit, scan for
+		// a long diagonal to split the search space. When no diagonal exceeds
+		// the 4*d progress threshold, skip the next 15 steps to avoid scanning
+		// the frontier on every step of dissimilar inputs.
+		if d >= nextGoodDiag {
+			r, ok, anyProgress := myersGoodDiagonal(vf, vb, v0, fmin, fmax, bmin, bmax, fmid, bmid, b, d)
+			if ok {
+				return r
+			}
+			if !anyProgress {
+				nextGoodDiag = d + 16
 			}
 		}
 
 		// Heuristic (TOO_EXPENSIVE): Abort the search once d reaches costLimit.
 		if d >= m.costLimit {
-			return myersTooExpensive(vf, vb, v0, fmin, fmax, bmin, bmax, smin, smax, tmin, tmax)
+			return myersTooExpensive(vf, vb, v0, fmin, fmax, bmin, bmax, b)
 		}
 	}
 }
 
-func (m *myersInt) forward(fmin, fmax, bmin, bmax, smax, tmax int, check bool) (s0, s1, t0, t1, longest int, found bool) {
-	x, y := m.x[:smax], m.y[:tmax]
-	lo, hi := m.v0+fmin-1, m.v0+fmax+2
-	wf := m.vf[lo:hi]
-	wb := m.vb[lo:hi][:len(wf)]
-	for w := 1; w < len(wf)-1; w += 2 {
-		k := fmin - 1 + w
+// myersSweepForward advances wf across odd indices (step 2), where index w maps
+// to diagonal k0+w and neighbors w-1 and w+1 lie in wf.
+//
+// Keep out-of-line: inlining into splitMyers merges its state into the loop
+// frame, adding inner-loop stack reloads on AMD64 and slowing ARM64.
+//
+//go:noinline
+func myersSweepForward(x, y, wf []int, k0 int) {
+	wEnd := len(wf) - 1
+	for w := 1; w < wEnd; w += 2 {
 		s := max(wf[w-1]+1, wf[w+1])
-		t := s - k
-
-		s0, t0 := s, t
+		t := s - (k0 + w)
 		for uint(s) < uint(len(x)) && uint(t) < uint(len(y)) && x[s] == y[t] {
 			s++
 			t++
 		}
-		longest = max(longest, s-s0)
 		wf[w] = s
-
-		if check && bmin <= k && k <= bmax && s >= wb[w] {
-			return s0, s, t0, t, longest, true
-		}
 	}
-	return 0, 0, 0, 0, longest, false
 }
 
-func (m *myersInt) backward(bmin, bmax, fmin, fmax, smin, tmin int, check bool) (s0, s1, t0, t1, longest int, found bool) {
-	xb, yb := m.x[smin:], m.y[tmin:]
-	lo, hi := m.v0+bmin-1, m.v0+bmax+2
-	wb := m.vb[lo:hi]
-	wf := m.vf[lo:hi][:len(wb)]
-	for w := 1; w < len(wb)-1; w += 2 {
-		k := bmin - 1 + w
-		s := min(wb[w-1], wb[w+1]-1)
-		t := s - k
-
-		s0, t0 := s, t
-		i, j := s-smin, t-tmin
-		for uint(i-1) < uint(len(xb)) && uint(j-1) < uint(len(yb)) && xb[i-1] == yb[j-1] {
+// myersSweepBackward advances wb across odd indices (step 2), where xb =
+// x[smin:], yb = y[tmin:], smin1 = smin+1, and index w maps to diagonal offset
+// k0+w.
+//
+// Keep out-of-line; see [myersSweepForward].
+//
+//go:noinline
+func myersSweepBackward(xb, yb, wb []int, k0, smin1 int) {
+	// Shift i by smin1 so xb[i] is x[s-1]; decrementing past 0 wraps uint(i)
+	// >= uint(len(xb)), stopping at smin with one unsigned check per axis.
+	wEnd := len(wb) - 1
+	for w := 1; w < wEnd; w += 2 {
+		i := min(wb[w-1], wb[w+1]-1) - smin1
+		j := i - (k0 + w)
+		for uint(i) < uint(len(xb)) && uint(j) < uint(len(yb)) && xb[i] == yb[j] {
 			i--
 			j--
 		}
-		s, t = i+smin, j+tmin
-		longest = max(longest, s0-s)
-		wb[w] = s
-
-		if check && fmin <= k && k <= fmax && s <= wf[w] {
-			return s, s0, t, t0, longest, true
-		}
+		wb[w] = i + smin1
 	}
-	return 0, 0, 0, 0, longest, false
 }
