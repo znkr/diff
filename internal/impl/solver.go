@@ -69,11 +69,9 @@ func (s *solverInt) compareTrimmed(b block.Block, optimal bool) {
 	if markTrivialIndexed(s.rx, s.ry, s.xidx, s.yidx, b) {
 		return
 	}
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-
-	s0, s1, t0, t1, opt0, opt1 := s.myers.split(smin, smax, tmin, tmax, optimal)
-	s.compare(b.Before(s0, t0), opt0)
-	s.compare(b.After(s1, t1), opt1)
+	r := s.myers.splitMyers(b, optimal)
+	s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0)
+	s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1)
 }
 
 // solverFunc coordinates recursive Myers over arbitrary slices compared with a
@@ -121,10 +119,9 @@ func (s *solverFunc[T]) compareTrimmed(b block.Block, optimal bool, eq func(a, b
 	if markTrivial(s.rx, s.ry, b) {
 		return
 	}
-	smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-	s0, s1, t0, t1, opt0, opt1 := s.myers.split(smin, smax, tmin, tmax, optimal, eq)
-	s.compare(b.Before(s0, t0), opt0, eq)
-	s.compare(b.After(s1, t1), opt1, eq)
+	r := s.myers.splitMyers(b, optimal, eq)
+	s.compare(b.Before(r.mid.X0, r.mid.Y0), r.opt0, eq)
+	s.compare(b.After(r.mid.X1, r.mid.Y1), r.opt1, eq)
 }
 
 // markTrivial marks the edits of a trimmed block b in rx and ry if one side is
