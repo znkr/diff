@@ -158,15 +158,15 @@ func FuzzSplitRaw(f *testing.F) {
 }
 
 // FuzzSplitBlocksGrammar decodes compact bytecode into multi-block files
-// (up to >40 interior blocks and >1 MiB parallel splits) to stress interior
+// (up to >40 interior blocks and >2 MiB parallel splits) to stress interior
 // block skipping, spanBuf/extraSpans overflow, and lazy span materialization.
 func FuzzSplitBlocksGrammar(f *testing.F) {
 	// Seed 1: >35 interior blocks (exercises >32 matchedBuf/spanBuf fallback).
 	f.Add([]byte{3, 40, 140, 1, 2, 10}, []byte{0, 200, 100, 50})
 	// Seed 2: Mixed shared blocks, edits without trailing newline, long lines >128B.
 	f.Add([]byte{0, 180, 40, 1, 5, 130, 0, 160, 50, 2, 3, 20, 4, 1, 0}, []byte{7, 99, 250, 3})
-	// Seed 3: Large parallel active split (>1 MiB middle bytes).
-	f.Add([]byte{5, 220, 90, 0, 150, 48}, []byte{12, 240})
+	// Seed 3: Large parallel active split (>2 MiB middle bytes).
+	f.Add([]byte{5, 220, 90, 5, 220, 90, 0, 150, 48}, []byte{12, 240})
 
 	f.Fuzz(func(t *testing.T, prog, probe []byte) {
 		if len(prog) > 96 {
@@ -236,7 +236,7 @@ func FuzzSplitBlocksGrammar(f *testing.F) {
 				if b&1 == 0 {
 					yb.WriteString("unterminated_y")
 				}
-			case 5: // Large divergent span to cross 1 MiB parallel split threshold
+			case 5: // Large divergent span to cross 2 MiB parallel split threshold
 				nLines := 2000 + a*20
 				appendBlock(&xb, 'X', nLines, 64+(b%64))
 				appendBlock(&yb, 'Y', nLines, 64+(b%64))

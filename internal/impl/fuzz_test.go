@@ -155,7 +155,7 @@ func FuzzSolverCascade(f *testing.F) {
 						}
 					}
 				}
-			case 4: // Many repeated shared blocks (>33 active + >4096 parallel block threshold)
+			case 4: // Many repeated shared blocks (>33 active blocks)
 				cnt := 1 + (a % 42)
 				blkLen := 65 + (b % 40)
 				for k := range cnt {

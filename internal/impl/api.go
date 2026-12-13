@@ -37,7 +37,7 @@ func Diff[T comparable](x, y []T, cfg config.Config) (rx, ry rvecs.Vec) {
 		if _, isInt := any(x).([]int); !isInt || b.Size() > 16384 {
 			var activeBuf [33]block.Block
 			if active, ok := blockmatch.AppendActive(activeBuf[:0], x, y, b, blockmatch.DefaultOptions); ok {
-				solveBlocks(rx, ry, active, 4096, s)
+				solveBlocks(rx, ry, active, parallelBlockMinElems, s)
 				return rx, ry
 			}
 		}
@@ -53,7 +53,7 @@ func Diff[T comparable](x, y []T, cfg config.Config) (rx, ry rvecs.Vec) {
 // prefix and suffix lines trimmed.
 func DiffLines(x, y *lines.Lines, active []block.Block, cfg config.Config) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(x.Len(), y.Len())
-	solveBlocks(rx, ry, active, 4096, lineDiff{x: *x, y: *y, cfg: cfg})
+	solveBlocks(rx, ry, active, parallelBlockMinElems, lineDiff{x: *x, y: *y, cfg: cfg})
 	return rx, ry
 }
 
@@ -90,7 +90,7 @@ func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Config) (rx, ry r
 		b.X1-b.X0 >= blockmatch.MinInput && b.Y1-b.Y0 >= blockmatch.MinInput {
 		var activeBuf [33]block.Block
 		if active, ok := blockmatch.AppendActiveFunc(activeBuf[:0], x, y, b, h.Equal, blockmatch.DefaultOptions); ok {
-			solveBlocks(rx, ry, active, 4096, s)
+			solveBlocks(rx, ry, active, parallelBlockMinElems, s)
 			return rx, ry
 		}
 	}

@@ -22,6 +22,8 @@ import (
 	"znkr.io/diff/internal/rvecs"
 )
 
+const parallelBlockMinElems = 32768
+
 // parallelSplit returns the split index in [1, len(bs)-1] that best balances
 // element counts across bs[:split] and bs[split:], or 0 when bs has fewer than
 // two blocks, fewer than minElems elements, or GOMAXPROCS <= 1.
