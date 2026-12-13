@@ -337,7 +337,7 @@ func trim(xs, ys mem.UnsafeString) (prefix, suffix spanSize) {
 // splitEagerPair splits xs and ys eagerly, using a second goroutine when
 // activeBytes is large.
 func splitEagerPair(xs, ys mem.UnsafeString, activeBytes int) (Lines, Lines) {
-	if activeBytes < 1<<20 || runtime.GOMAXPROCS(0) <= 1 {
+	if activeBytes < 2<<20 || runtime.GOMAXPROCS(0) <= 1 {
 		return splitEager(xs), splitEager(ys)
 	}
 	var yl Lines
@@ -375,7 +375,7 @@ type lazySplitter struct {
 // splitPair splits xs and ys lazily into [Lines] and fills sp.active.
 func (sp lazySplitter) splitPair(xs, ys mem.UnsafeString) (Lines, Lines) {
 	activeBytes := len(xs) + len(ys) - 2*sp.skipped.bytes
-	if activeBytes < 1<<20 || runtime.GOMAXPROCS(0) <= 1 {
+	if activeBytes < 2<<20 || runtime.GOMAXPROCS(0) <= 1 {
 		return sp.split(xs, true), sp.split(ys, false)
 	}
 	// Construct spY with fresh slices so callers' stack-allocated buffers do

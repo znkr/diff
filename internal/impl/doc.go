@@ -54,7 +54,7 @@
 //
 // Stage 2 (Block Scheduling & O(N) Shortcuts):
 // The unmatched gaps between kept blocks become active [block.Block] ranges.
-// When multiple active blocks total >= 4,096 elements (or >= 512 for DiffFunc),
+// When multiple active blocks total >= 32,768 elements (or >= 512 for DiffFunc),
 // [solveBlocks] splits them across 2 cores and merges the right half via
 // [rvecs.Vec.OrRange]. Empty sides and 1x1 blocks ([markTrivial]) and 1xK or
 // Kx1 blocks ([markSingle]) resolve in O(1) or O(K) without building a hash
