@@ -1,0 +1,20 @@
+Regression test: relativeIndentPenalty adds to the accumulated penalty from
+the other split boundary rather than overwriting it.
+-- input --
+ func f() {
+     a()
+     b()
++
++    a()
++    b()
+     c()
+ }
+-- want --
+ func f() {
++    a()
++    b()
++
+     a()
+     b()
+     c()
+ }
