@@ -40,8 +40,8 @@ func TestEqualMask64Portable(t *testing.T) {
 			}
 		}
 		var dst, dstP [64]int
-		n := lineStarts(w[:64], 0, dst[:])
-		nP := lineStartsPortable(w[:64], 0, dstP[:])
+		n := lineStarts(string(w[:64]), 0, dst[:])
+		nP := lineStartsPortable(string(w[:64]), 0, dstP[:])
 		if n != nP {
 			t.Fatalf("lineStarts count = %d, portable = %d", n, nP)
 		}

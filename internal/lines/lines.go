@@ -17,11 +17,10 @@
 package lines
 
 import (
-	"math/bits"
 	"runtime"
 	"sync"
-	"unsafe"
 
+	"znkr.io/diff/internal/bitset"
 	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/mem"
 	"znkr.io/diff/internal/pool"
@@ -35,14 +34,18 @@ type Lines struct {
 	// converts a []byte with a type switch on every call, and the diff reads
 	// every line several times.
 	s mem.UnsafeString
-	b []int // line i is s[b[i]:b[i+1]]
 
-	// b[lo:hi+1] are computed. Split doesn't compute the boundaries of the
-	// common prefix and suffix, because splitting them is most of the work for
-	// a large input with few changes. extend computes them when a line is read:
-	// context lines of hunks, lines the indent heuristic compares (a change can
-	// slide any distance into the prefix or suffix), and every line in Edits.
-	lo, hi int
+	// b holds byte offsets of line boundaries (len == n+1, or nil when empty).
+	// Line i is s[b[i]:b[i+1]].
+	b []int
+
+	// valid has one bit per boundary in [0, n] when lazy is true. Bit i is set
+	// when b[i] holds a valid offset; bits 0, n, and every active-span boundary
+	// are always set. When lazy is false, all entries of b are computed and
+	// valid is empty.
+	valid bitset.Vec
+	// lazy caches valid.Len() > 0 so Line and Size stay within the inliner budget.
+	lazy bool
 }
 
 // Split splits x and y into lines, skipping common prefix and suffix lines and
@@ -61,29 +64,31 @@ func Split[T string | []byte](x, y T, dst []block.Block) (xl, yl Lines, active [
 
 // Release returns the memory of l to a pool. The caller must not use l after
 // Release.
-func (l *Lines) Release() { pool.Ints.Put(l.b) }
+func (l *Lines) Release() {
+	if l.b != nil {
+		pool.Ints.Put(l.b)
+		l.b = nil
+	}
+	l.valid.Release()
+	l.lazy = false
+}
 
 // Len returns the number of lines.
-func (l *Lines) Len() int { return len(l.b) - 1 }
+func (l *Lines) Len() int { return max(0, len(l.b)-1) }
 
 // Line returns line i. The result shares memory with the input of l.
 func (l *Lines) Line(i int) mem.UnsafeString {
-	if i < l.lo || i >= l.hi {
-		l.extend(i, i+1)
+	if l.lazy {
+		l.ensureLine(i)
 	}
 	return l.s[l.b[i]:l.b[i+1]]
 }
 
-// At returns line i like [Lines.Line], but without computing its boundaries, so
-// that it inlines. Line i must be one whose boundaries are already computed: a
-// line inside an active block of [Split].
-func (l *Lines) At(i int) mem.UnsafeString { return l.s[l.b[i]:l.b[i+1]] }
-
 // Span returns the offsets of the first byte of line i and of the byte after it
 // in the input.
 func (l *Lines) Span(i int) (start, end int) {
-	if i < l.lo || i >= l.hi {
-		l.extend(i, i+1)
+	if l.lazy {
+		l.ensureLine(i)
 	}
 	return l.b[i], l.b[i+1]
 }
@@ -91,46 +96,167 @@ func (l *Lines) Span(i int) (start, end int) {
 // Size returns the number of bytes in lines [i, j).
 func (l *Lines) Size(i, j int) int {
 	if i == j {
+		if uint(i) > uint(l.Len()) {
+			panic("lines: line index out of range")
+		}
 		return 0
 	}
-	if i < l.lo || j > l.hi {
-		l.extend(i, j)
+	if i < 0 || i > j || j > l.Len() {
+		panic("lines: line index out of range")
+	}
+	if l.lazy {
+		l.ensureEndpoints(i, j)
 	}
 	return l.b[j] - l.b[i]
 }
 
-// Raw returns the underlying input string and line boundary offsets slice.
-func (l *Lines) Raw() (mem.UnsafeString, []int) { return l.s, l.b }
-
-// CommonPrefixLines returns the number of consecutive complete lines at the
-// start of a and b that are identical. Both a and b must begin and end on line
-// boundaries.
-func CommonPrefixLines(a, b mem.UnsafeString) int {
-	p := commonPrefix(string(a), string(b))
-	if p.bytes > 0 && p.bytes == len(a) && p.bytes == len(b) && a[p.bytes-1] != '\n' {
-		return p.lines + 1
+// Offsets returns the underlying input string and byte boundary offsets
+// offs[0 : hi-lo+1] for lines [lo, hi) (or nil if lo == hi). Line lo+k is
+// src[offs[k]:offs[k+1]] for 0 <= k < hi-lo.
+//
+// Concurrent calls to Offsets on ranges within active blocks returned by
+// [Split] do not mutate l and are safe without synchronization.
+func (l *Lines) Offsets(lo, hi int) (src mem.UnsafeString, offs []int) {
+	if lo == hi {
+		if uint(lo) > uint(l.Len()) {
+			panic("lines: line index out of range")
+		}
+		return l.s, nil
 	}
-	return p.lines
+	if lo < 0 || lo > hi || hi > l.Len() {
+		panic("lines: line index out of range")
+	}
+	if l.lazy {
+		l.ensureRange(lo, hi)
+	}
+	return l.s, l.b[lo : hi+1]
 }
 
-// extend computes the boundaries b[i:j+1] and all boundaries between them and
-// the computed ones.
-func (l *Lines) extend(i, j int) {
-	_, _ = l.b[i], l.b[j] // panic if out of range
-	for i < l.lo {
-		// The lines before lo are in the common prefix, so line lo-1 ends with
-		// a newline.
-		l.b[l.lo-1] = l.s[:l.b[l.lo]-1].LastIndexByte('\n') + 1
-		l.lo--
+// ensureLine computes any missing boundaries for line i. It panics if i is out
+// of range.
+func (l *Lines) ensureLine(i int) {
+	if uint(i) >= uint(len(l.b)-1) {
+		panic("lines: line index out of range")
 	}
-	for j > l.hi {
-		m := l.s[l.b[l.hi]:].IndexByte('\n') + 1
-		if m == 0 {
-			m = len(l.s) - l.b[l.hi] // last line without a newline
+	if !l.valid.Get(i) {
+		l.fillBoundary(i)
+	}
+	if !l.valid.Get(i + 1) {
+		l.fillBoundary(i + 1)
+	}
+}
+
+// ensureEndpoints computes any missing boundaries at i and j. It panics if
+// i > j or either index is out of range.
+func (l *Lines) ensureEndpoints(i, j int) {
+	if i > j || uint(i) > uint(len(l.b)-1) || uint(j) > uint(len(l.b)-1) {
+		panic("lines: line index out of range")
+	}
+	if !l.valid.Get(i) {
+		l.fillBoundary(i)
+	}
+	if !l.valid.Get(j) {
+		l.fillBoundary(j)
+	}
+}
+
+// ensureRange computes all missing boundaries in [lo, hi]. It panics if lo > hi
+// or either index is out of range.
+func (l *Lines) ensureRange(lo, hi int) {
+	if lo > hi || uint(lo) > uint(len(l.b)-1) || uint(hi) > uint(len(l.b)-1) {
+		panic("lines: line index out of range")
+	}
+	for p := lo; p <= hi; {
+		if l.valid.AllSet(p, hi+1) {
+			return
 		}
-		l.b[l.hi+1] = l.b[l.hi] + m
-		l.hi++
+		p = l.valid.NextClear(p)
+		left := l.valid.PrevSet(p)
+		right := l.valid.NextSet(p)
+		reqHi := min(hi, right-1)
+		l.fillGap(left, p, reqHi, right)
+		p = reqHi + 1
 	}
+}
+
+const (
+	// fullSplitMaxLines is the gap size below which fillGap splits the entire
+	// gap in one pass rather than scanning from an edge.
+	fullSplitMaxLines = 16
+
+	// lazySkipMinBytes is the minimum skipped byte count to defer splitting
+	// via the valid bitset; smaller inputs are split in one SIMD pass so valid
+	// stays empty.
+	lazySkipMinBytes = 4096
+)
+
+// fillBoundary computes the missing boundary at i.
+func (l *Lines) fillBoundary(i int) {
+	l.fillGap(l.valid.PrevSet(i), i, i, l.valid.NextSet(i))
+}
+
+// fillGap computes at least the missing boundaries in [reqLo, reqHi] within the
+// unsplit gap (left, right), where left and right are valid boundaries.
+func (l *Lines) fillGap(left, reqLo, reqHi, right int) {
+	gapLines := right - left
+	if gapLines <= fullSplitMaxLines || reqHi-reqLo+1 >= gapLines/2 || min(reqHi-left, right-reqLo) >= gapLines/2 {
+		l.fillForward(left, right-1, right)
+	} else if reqHi-left <= right-reqLo {
+		l.fillForward(left, reqHi, right)
+	} else {
+		l.fillBackward(left, reqLo, right)
+	}
+}
+
+// fillForward computes boundaries b[left+1 : to+1] between valid endpoints left
+// and right, with left < to < right.
+func (l *Lines) fillForward(left, to, right int) {
+	byteLo, byteHi := l.b[left], l.b[right]
+	scanHi := byteHi
+	if scanHi > byteLo && l.s[scanHi-1] == '\n' {
+		scanHi--
+	}
+	k := left + 1
+	pos := byteLo
+	if to-left >= splitUnit && scanHi-pos >= splitUnit {
+		span := l.s[byteLo:scanHi]
+		spanLen := len(span)
+		const unitMask = ^(splitUnit - 1)
+		i := 0
+		for i+splitUnit <= spanLen {
+			avail := to - k + 1
+			if avail < splitUnit {
+				break
+			}
+			n := min((spanLen-i)&unitMask, avail&unitMask)
+			k += lineStarts(string(span[i:i+n]), byteLo+i+1, l.b[k:k+n])
+			i += n
+		}
+		pos = byteLo + i
+	}
+	for k <= to {
+		m := l.s[pos:scanHi].IndexByte('\n') + 1
+		pos += m
+		l.b[k] = pos
+		k++
+	}
+	l.valid.SetRange(left+1, to+1)
+}
+
+// fillBackward computes boundaries b[to:from] between valid endpoints left and
+// from, with left < to < from.
+func (l *Lines) fillBackward(left, to, from int) {
+	byteLo := l.b[left]
+	pos := l.b[from]
+	for k := from - 1; k >= to; k-- {
+		end := pos
+		if end > byteLo && l.s[end-1] == '\n' {
+			end--
+		}
+		pos = byteLo + l.s[byteLo:end].LastIndexByte('\n') + 1
+		l.b[k] = pos
+	}
+	l.valid.SetRange(to, from)
 }
 
 // spanSize holds the byte length and line count of a text span.
@@ -187,37 +313,64 @@ func splitBlock(xs, ys mem.UnsafeString, prefix, suffix spanSize) (Lines, Lines)
 }
 
 // splitLines splits s into [Lines], computing line boundaries only for
-// s[prefix.bytes : len(s)-suffix.bytes]. Boundaries in prefix and suffix are
-// computed lazily on access.
+// s[prefix.bytes : len(s)-suffix.bytes] when skipped bytes exceed
+// lazySkipMinBytes.
 func splitLines(s mem.UnsafeString, prefix, suffix spanSize) Lines {
-	endPos := len(s) - suffix.bytes
-	activeBytes := endPos - prefix.bytes
-	if activeBytes == 0 {
-		// All of s is in the common prefix and suffix; nothing remains to split.
-		n := prefix.lines + suffix.lines
-		b := pool.Ints.GetUncleared(n + 1)
-		b[prefix.lines] = prefix.bytes
-		return Lines{s: s, b: b, lo: prefix.lines, hi: prefix.lines}
+	if len(s) == 0 {
+		return Lines{s: s}
 	}
-	// Estimate 1 line per 16 bytes for typical text, floored at 4096 (capped at
-	// activeBytes) so inputs up to 4 KiB fit in one pass even if every byte is '\n'.
-	est := min(activeBytes, max(activeBytes/16, 4096))
-	b := pool.Ints.GetUncleared(prefix.lines + 1 + est + suffix.lines + splitSpanHeadroom)
+
+	skippedBytes := prefix.bytes + suffix.bytes
+	skippedLines := prefix.lines + suffix.lines
+	if skippedBytes <= lazySkipMinBytes {
+		est := min(len(s), max(len(s)/16, 4096))
+		b := pool.Ints.GetUncleared(est + 1 + splitSpanHeadroom)
+		b = b[:cap(b)]
+		b[0] = 0
+		b, k := splitSpan(b, 1, s, 0, len(s), true)
+		return Lines{s: s, b: b[:k]}
+	}
+	endPos := len(s) - suffix.bytes
+	activeBytes := len(s) - skippedBytes
+	est := skippedLines
+	if activeBytes > 0 {
+		// Estimate 1 line per 16 bytes for typical text, floored at 4096 (capped at
+		// activeBytes) so inputs up to 4 KiB fit in one pass even if every byte is '\n'.
+		est += min(activeBytes, max(activeBytes/16, 4096))
+	}
+	b := pool.Ints.GetUncleared(est + 1 + splitSpanHeadroom)
 	b = b[:cap(b)]
-	b[prefix.lines] = prefix.bytes
-	b, k := splitSpan(b, prefix.lines+1, s, prefix.bytes, endPos, suffix.lines, suffix.bytes == 0)
-	hi := k - 1
-	b[hi] = endPos
-	n := hi + suffix.lines
-	return Lines{s: s, b: b[:n+1], lo: prefix.lines, hi: hi}
+	b[0] = 0
+
+	line := prefix.lines
+	b[line] = prefix.bytes
+	if endPos > prefix.bytes {
+		var k int
+		b, k = splitSpan(b, line+1, s, prefix.bytes, endPos, suffix.bytes == 0)
+		line = k - 1
+	}
+
+	n := line + suffix.lines
+	if n+1 > len(b) {
+		b = pool.Ints.Grow(b[:line+1], suffix.lines)
+		b = b[:cap(b)]
+	}
+	b[n] = len(s)
+	b = b[:n+1]
+
+	valid := bitset.Make(n + 1)
+	valid.Set(0)
+	valid.Set(n)
+	valid.SetRange(prefix.lines, line+1)
+	return Lines{s: s, b: b, valid: valid, lazy: true}
 }
 
 const (
 	// splitUnit is the byte stride of lineStarts (64 bytes = 1 uint64 mask).
 	splitUnit = 64
 
-	// splitTailMargin is the trailing slot splitSpan reserves beyond
-	// reserveTail so an unterminated final line (isEOF) fits without growing.
+	// splitTailMargin is the trailing slot splitSpan reserves so an
+	// unterminated final line (isEOF) fits without growing.
 	splitTailMargin = 1
 
 	// splitSpanHeadroom is the extra capacity splitSpan needs beyond the
@@ -226,33 +379,32 @@ const (
 )
 
 // splitSpan appends line end offsets of s[lo:hi] into b starting at index k
-// (where b[k-1] == lo), growing b if needed while keeping reserveTail free
-// slots at the end. If isEOF is true and hi > lo and s[hi-1] != '\n', it
-// appends hi as the final unterminated line boundary.
-func splitSpan(b []int, k int, s mem.UnsafeString, lo, hi, reserveTail int, isEOF bool) ([]int, int) {
-	spanLen := hi - lo
+// (where b[k-1] == lo), growing b if needed. If isEOF is true and hi > lo and
+// s[hi-1] != '\n', it appends hi as the final unterminated line boundary.
+func splitSpan(b []int, k int, s mem.UnsafeString, lo, hi int, isEOF bool) ([]int, int) {
+	span := s[lo:hi]
+	spanLen := len(span)
 	if spanLen == 0 {
 		return b, k
 	}
-	span := unsafe.Slice(unsafe.StringData(string(s[lo:hi])), spanLen)
 
 	const unitMask = ^(splitUnit - 1)
 
 	i := 0
 	for i+splitUnit <= spanLen {
-		avail := len(b) - reserveTail - splitTailMargin - k
+		avail := len(b) - splitTailMargin - k
 		if avail < splitUnit {
 			want := (spanLen-i)/16 + splitUnit
-			b = pool.Ints.Grow(b[:k], want+reserveTail+splitTailMargin)
+			b = pool.Ints.Grow(b[:k], want+splitTailMargin)
 			b = b[:cap(b)]
-			avail = len(b) - reserveTail - splitTailMargin - k
+			avail = len(b) - splitTailMargin - k
 		}
 		n := min((spanLen-i)&unitMask, avail&unitMask)
-		k += lineStarts(span[i:i+n], lo+i+1, b[k:k+n])
+		k += lineStarts(string(span[i:i+n]), lo+i+1, b[k:k+n])
 		i += n
 	}
 	if rem := spanLen - i; rem > 0 {
-		if need := rem + reserveTail + splitTailMargin; need > len(b)-k {
+		if need := rem + splitTailMargin; need > len(b)-k {
 			b = pool.Ints.Grow(b[:k], need)
 			b = b[:cap(b)]
 		}
@@ -264,8 +416,8 @@ func splitSpan(b []int, k int, s mem.UnsafeString, lo, hi, reserveTail int, isEO
 		}
 	}
 	if isEOF && span[spanLen-1] != '\n' {
-		if need := 1 + reserveTail; need > len(b)-k {
-			b = pool.Ints.Grow(b[:k], need)
+		if len(b)-k < 1 {
+			b = pool.Ints.Grow(b[:k], 1)
 			b = b[:cap(b)]
 		}
 		b[k] = hi
@@ -273,16 +425,3 @@ func splitSpan(b []int, k int, s mem.UnsafeString, lo, hi, reserveTail int, isEO
 	}
 	return b, k
 }
-
-func drainMask(dst []int, k, pos int, mask uint64) int {
-	for {
-		dst[k] = pos + bits.TrailingZeros64(mask)
-		k++
-		if mask &= mask - 1; mask == 0 {
-			return k
-		}
-	}
-}
-
-// isLineStartAt reports whether a line starts at s[i].
-func isLineStartAt(s mem.UnsafeString, i int) bool { return i == 0 || s[i-1] == '\n' }

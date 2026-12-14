@@ -26,12 +26,13 @@ var bitWeights = [16]uint8{1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 
 // lineStarts scans s (whose length must be a multiple of splitUnit) for '\n'
 // bytes, writes basePos+i into dst, and returns the number of entries written.
 // len(dst) must be at least len(s).
-func lineStarts(b []byte, basePos int, dst []int) int {
+func lineStarts(s string, basePos int, dst []int) int {
 	nl, ok := simd.BroadcastUint8s('\n').ToArch().(archsimd.Uint8x16)
 	if !ok {
-		return lineStartsPortable(b, basePos, dst)
+		return lineStartsPortable(s, basePos, dst)
 	}
 	wb := archsimd.LoadUint8x16Array(&bitWeights)
+	b := unsafeBytes(s)
 	n := len(b)
 	i, k := 0, 0
 	for ; i+splitUnit <= n; i += splitUnit {
