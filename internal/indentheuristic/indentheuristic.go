@@ -239,8 +239,8 @@ func (s *scanner) nextGroup() bool {
 	return true
 }
 
-// prevGroup moves g to the previous (possibly empty) group and return true.
-// Returns true if the beginning is reached.
+// prevGroup moves g to the previous (possibly empty) group and reports whether
+// a previous group existed (false when already at the beginning).
 func (s *scanner) prevGroup() bool {
 	if s.start == 0 {
 		return false
@@ -250,9 +250,9 @@ func (s *scanner) prevGroup() bool {
 	return true
 }
 
-// slideGroupDown tried to slide g down by one. If the slide up connects g with
-// another group at below it, it merges the two groups. Returns true if sliding
-// up was possible and false if the group could not be slid up.
+// slideGroupDown tries to slide g down by one. If the slide down connects g
+// with another group below it, it merges the two groups. Reports whether
+// sliding down was possible.
 func (s *scanner) slideGroupDown() bool {
 	if s.end < s.r.Len()-1 && s.lines.Line(s.start) == s.lines.Line(s.end) {
 		s.r.Clear(s.start)
@@ -339,8 +339,8 @@ func getIndent(line mem.UnsafeString) int {
 			indent++
 		case '\t':
 			indent += 8 - indent%8
-		case '\n', '\v', '\r':
-			// Ignore other whitespace.
+		case '\n', '\r':
+			// Ignore line endings (matching Git's XDL_ISSPACE).
 		default:
 			return indent
 		}
@@ -357,7 +357,7 @@ type shiftScore struct {
 }
 
 func (s *shiftScore) add(m measure) {
-	if m.preIndent == 1 && m.preBlank == 0 {
+	if m.preIndent == -1 && m.preBlank == 0 {
 		s.penalty += startOfFilePenalty
 	}
 	if m.endOfFile {
@@ -388,12 +388,12 @@ func (s *shiftScore) add(m measure) {
 		if totalBlank != 0 {
 			s.penalty += relativeIndentWithBlankPenalty
 		} else {
-			s.penalty = relativeIndentPenalty
+			s.penalty += relativeIndentPenalty
 		}
 	} else if indent == m.preIndent {
 		// Same indentation as previous line, no adjustments need.
 	} else {
-		// Line is indented more than its predecessor. It could be the block
+		// Line is indented less than its predecessor. It could be the block
 		// terminator of the previous block, but it could also be the start of a
 		// new block (e.g., an "else" block, or maybe the previous block didn't
 		// have a block terminator). Try to distinguish those cases based on

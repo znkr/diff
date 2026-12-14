@@ -1,0 +1,18 @@
+Regression test: startOfFilePenalty applies at the start of a file
+(preIndent == -1 && preBlank == 0), matching git diff --indent-heuristic.
+-- input --
++  p0
++p1
++    p2
++
+   p0
+ t0
+   t1
+-- want --
+   p0
++p1
++    p2
++
++  p0
+ t0
+   t1
