@@ -357,7 +357,7 @@ type shiftScore struct {
 }
 
 func (s *shiftScore) add(m measure) {
-	if m.preIndent == 1 && m.preBlank == 0 {
+	if m.preIndent == -1 && m.preBlank == 0 {
 		s.penalty += startOfFilePenalty
 	}
 	if m.endOfFile {
@@ -388,7 +388,7 @@ func (s *shiftScore) add(m measure) {
 		if totalBlank != 0 {
 			s.penalty += relativeIndentWithBlankPenalty
 		} else {
-			s.penalty = relativeIndentPenalty
+			s.penalty += relativeIndentPenalty
 		}
 	} else if indent == m.preIndent {
 		// Same indentation as previous line, no adjustments need.
