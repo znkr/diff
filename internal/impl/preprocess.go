@@ -18,7 +18,7 @@ import (
 	"hash/maphash"
 
 	"znkr.io/diff/internal/block"
-	"znkr.io/diff/internal/lines"
+	"znkr.io/diff/internal/mem"
 	"znkr.io/diff/internal/pool"
 	"znkr.io/diff/internal/rvecs"
 )
@@ -264,36 +264,35 @@ func preprocessStringsWith[S slotUint](rx, ry rvecs.Vec, xs, ys []string, b bloc
 	return p
 }
 
-// preprocessLines is [preprocess] for the lines of x and y.
-func preprocessLines(rx, ry rvecs.Vec, x, y *lines.Lines, b block.Block) preprocessed {
+// preprocessLines is [preprocess] for the lines of b in xs and ys, where xb
+// has length b.X1-b.X0+1 and yb has length b.Y1-b.Y0+1.
+func preprocessLines(rx, ry rvecs.Vec, xs, ys mem.UnsafeString, xb, yb []int, b block.Block) preprocessed {
 	swapped := shouldSwap(b)
 	if swapped {
 		rx, ry = ry, rx
-		x, y = y, x
+		xs, ys = ys, xs
+		xb, yb = yb, xb
 		b = b.Swap()
 	}
-	p := preprocessLinesOrdered(rx, ry, x, y, b)
+	p := preprocessLinesOrdered(rx, ry, xs, ys, xb, yb, b)
 	p.unswap(swapped)
 	return p
 }
 
-func preprocessLinesOrdered(rx, ry rvecs.Vec, x, y *lines.Lines, b block.Block) preprocessed {
+func preprocessLinesOrdered(rx, ry rvecs.Vec, xs, ys mem.UnsafeString, xb, yb []int, b block.Block) preprocessed {
 	if b.X1-b.X0 <= maxCompactN {
-		return preprocessLinesWith[uint32](rx, ry, x, y, b)
+		return preprocessLinesWith[uint32](rx, ry, xs, ys, xb, yb, b)
 	}
-	return preprocessLinesWith[uint64](rx, ry, x, y, b)
+	return preprocessLinesWith[uint64](rx, ry, xs, ys, xb, yb, b)
 }
 
-func preprocessLinesWith[S slotUint](rx, ry rvecs.Vec, x, y *lines.Lines, b block.Block) preprocessed {
-	xs, xb := x.Raw()
-	ys, yb := y.Raw()
-	xbr, ybr := xb[b.X0:b.X1+1], yb[b.Y0:b.Y1+1]
+func preprocessLinesWith[S slotUint](rx, ry rvecs.Vec, xs, ys mem.UnsafeString, xb, yb []int, b block.Block) preprocessed {
 	h := newRandomWyHasher()
-	tab := newIDTable[S](len(xbr) - 1)
+	tab := newIDTable[S](len(xb) - 1)
 
-	p := newPreprocessed(len(xbr)-1, len(ybr)-1)
-	tab.indexLines(xs, xbr, h, &p)
-	tab.matchLines(xs, ys, xbr, ybr, b.Y0, h, &p, ry)
+	p := newPreprocessed(len(xb)-1, len(yb)-1)
+	tab.indexLines(xs, xb, h, &p)
+	tab.matchLines(xs, ys, xb, yb, b.Y0, h, &p, ry)
 	tab.release()
 	p.filterX(rx, b.X0)
 	return p

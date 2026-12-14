@@ -24,12 +24,13 @@ import (
 // lineStarts scans s (whose length must be a multiple of splitUnit) for '\n'
 // bytes, writes basePos+i into dst, and returns the number of entries written.
 // len(dst) must be at least len(s).
-func lineStarts(s []byte, basePos int, dst []int) int {
+func lineStarts(s string, basePos int, dst []int) int {
 	const pack = 0x0102040810204080
-	n := len(s)
+	b := unsafeBytes(s)
+	n := len(b)
 	i, k := 0, 0
 	for ; i+splitUnit <= n; i += splitUnit {
-		w := s[i : i+splitUnit]
+		w := b[i : i+splitUnit]
 		_ = w[63]
 		m0 := newlineMask(w[0:8])
 		m1 := newlineMask(w[8:16])

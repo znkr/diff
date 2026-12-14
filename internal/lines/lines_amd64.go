@@ -24,7 +24,8 @@ import (
 // lineStarts scans s (whose length must be a multiple of splitUnit) for '\n'
 // bytes, writes basePos+i into dst, and returns the number of entries written.
 // len(dst) must be at least len(s).
-func lineStarts(b []byte, basePos int, dst []int) int {
+func lineStarts(s string, basePos int, dst []int) int {
+	b := unsafeBytes(s)
 	n := len(b)
 	i, k := 0, 0
 	switch nl := simd.BroadcastUint8s('\n').ToArch().(type) {
@@ -59,7 +60,7 @@ func lineStarts(b []byte, basePos int, dst []int) int {
 			}
 		}
 	default:
-		return lineStartsPortable(b, basePos, dst)
+		return lineStartsPortable(s, basePos, dst)
 	}
 	return k
 }

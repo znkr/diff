@@ -78,12 +78,12 @@ func TestPreprocessLinesMatchesStrings(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			xs, ys := split(tc.x), split(tc.y)
-			xl, yl, _ := lines.Split(tc.x, tc.y, nil)
+			xl, emptyY, _ := lines.Split(tc.x, "", nil)
 			defer xl.Release()
+			defer emptyY.Release()
+			emptyX, yl, _ := lines.Split("", tc.y, nil)
+			defer emptyX.Release()
 			defer yl.Release()
-			// Materialize all boundaries so Raw() covers the full block b.
-			xl.Size(0, xl.Len())
-			yl.Size(0, yl.Len())
 
 			b := block.Make(0, 0, len(xs), len(ys))
 			rxS, ryS := rvecs.Make(len(xs), len(ys))
@@ -94,7 +94,9 @@ func TestPreprocessLinesMatchesStrings(t *testing.T) {
 			pS := preprocess(rxS, ryS, xs, ys, b)
 			defer pS.release()
 
-			pL := preprocessLines(rxL, ryL, &xl, &yl, b)
+			xls, xlb := xl.Offsets(0, xl.Len())
+			yls, ylb := yl.Offsets(0, yl.Len())
+			pL := preprocessLines(rxL, ryL, xls, yls, xlb, ylb, b)
 			defer pL.release()
 
 			if !cmp.Equal(pL.x0, pS.x0) || !cmp.Equal(pL.y0, pS.y0) ||
@@ -133,7 +135,9 @@ func BenchmarkPreprocessLines(b *testing.B) {
 		for i := range items {
 			it := &items[i]
 			for _, blk := range it.active {
-				p := preprocessLines(it.rx, it.ry, &it.xl, &it.yl, blk)
+				xs, xoff := it.xl.Offsets(blk.X0, blk.X1)
+				ys, yoff := it.yl.Offsets(blk.Y0, blk.Y1)
+				p := preprocessLines(it.rx, it.ry, xs, ys, xoff, yoff, blk)
 				p.release()
 			}
 		}

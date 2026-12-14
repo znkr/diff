@@ -164,8 +164,10 @@ func TestIDTableBatchEquivalence(t *testing.T) {
 	defer rvecs.Release(&rxL32, &ryL32)
 	defer rvecs.Release(&rxL64, &ryL64)
 
-	pL32 := preprocessLinesWith[uint32](rxL32, ryL32, &xl, &yl, b)
-	pL64 := preprocessLinesWith[uint64](rxL64, ryL64, &xl, &yl, b)
+	xls, xlb := xl.Offsets(0, xl.Len())
+	yls, ylb := yl.Offsets(0, yl.Len())
+	pL32 := preprocessLinesWith[uint32](rxL32, ryL32, xls, yls, xlb, ylb, b)
+	pL64 := preprocessLinesWith[uint64](rxL64, ryL64, xls, yls, xlb, ylb, b)
 	defer pL32.release()
 	defer pL64.release()
 

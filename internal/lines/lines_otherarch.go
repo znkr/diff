@@ -19,6 +19,6 @@ package lines
 // lineStarts scans s (whose length must be a multiple of splitUnit) for '\n'
 // bytes, writes basePos+i into dst, and returns the number of entries written.
 // len(dst) must be at least len(s).
-func lineStarts(s []byte, basePos int, dst []int) int {
+func lineStarts(s string, basePos int, dst []int) int {
 	return lineStartsPortable(s, basePos, dst)
 }

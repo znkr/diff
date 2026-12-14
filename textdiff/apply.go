@@ -66,8 +66,8 @@ func ApplyHunks[T string | []byte](x T, hunks []Hunk[T], opts ...ApplyOption) (T
 				if px >= h.EndLineNoX {
 					return zero, fmt.Errorf("hunk %d: edits exceed range [%d, %d)", i+1, h.LineNoX+1, h.EndLineNoX+1)
 				}
-				if xl.At(px) != mem.Of(e.Line) {
-					return zero, fmt.Errorf("hunk %d: line %d is %q, hunk has %q", i+1, px+1, xl.At(px), e.Line)
+				if xl.Line(px) != mem.Of(e.Line) {
+					return zero, fmt.Errorf("hunk %d: line %d is %q, hunk has %q", i+1, px+1, xl.Line(px), e.Line)
 				}
 				if e.Op == diff.Delete {
 					outLen -= len(e.Line)
