@@ -235,6 +235,25 @@ func checkLines(t *testing.T, l, want *Lines, rng *rand.Rand) {
 			t.Fatalf("Size(%d, %d) = %d, want %d", i, j, got, w)
 		}
 	}
+	for range 3 {
+		i := rng.IntN(l.Len() + 1)
+		j := i + rng.IntN(l.Len()-i+1)
+		src, offs := l.Offsets(i, j)
+		if i == j {
+			if offs != nil {
+				t.Fatalf("Offsets(%d, %d) returned non-nil offs", i, j)
+			}
+			continue
+		}
+		if len(offs) != j-i+1 {
+			t.Fatalf("Offsets(%d, %d) returned len(offs)=%d, want %d", i, j, len(offs), j-i+1)
+		}
+		for k := range j - i {
+			if got, w := src[offs[k]:offs[k+1]], want.Line(i+k); got != w {
+				t.Fatalf("Offsets(%d, %d) line %d = %q, want %q", i, j, i+k, got, w)
+			}
+		}
+	}
 	for _, i := range rng.Perm(l.Len()) {
 		if got, w := l.Line(i), want.Line(i); got != w {
 			t.Fatalf("Line(%d) = %q, want %q", i, got, w)
@@ -298,34 +317,28 @@ func TestSplitSpanTightBuffer(t *testing.T) {
 					want = append(want, hi)
 				}
 				for _, k0 := range []int{1, 4} {
-					for _, reserveTail := range []int{0, 7} {
-						for _, extra := range initExtras {
-							b := make([]int, k0+extra)
-							for i := range k0 {
-								b[i] = -(i + 1)
-							}
-							b[k0-1] = lo
-							b, k := splitSpan(b, k0, mem.UnsafeString(s), lo, hi, reserveTail, isEOF)
-							for i := range k0 - 1 {
-								if b[i] != -(i + 1) {
-									t.Fatalf("len=%d isEOF=%v k0=%d reserve=%d extra=%d: b[%d] = %d, want %d",
-										n, isEOF, k0, reserveTail, extra, i, b[i], -(i + 1))
-								}
-							}
-							if b[k0-1] != lo {
-								t.Fatalf("len=%d isEOF=%v k0=%d reserve=%d extra=%d: b[k0-1] = %d, want %d",
-									n, isEOF, k0, reserveTail, extra, b[k0-1], lo)
-							}
-							if n > 0 && k+reserveTail > len(b) {
-								t.Fatalf("len=%d isEOF=%v k0=%d reserve=%d extra=%d: k+reserveTail = %d > len(b) = %d",
-									n, isEOF, k0, reserveTail, extra, k+reserveTail, len(b))
-							}
-							if !slices.Equal(b[k0:k], want) {
-								t.Fatalf("len=%d isEOF=%v k0=%d reserve=%d extra=%d: got %v, want %v",
-									n, isEOF, k0, reserveTail, extra, b[k0:k], want)
-							}
-							pool.Ints.Put(b)
+					for _, extra := range initExtras {
+						b := make([]int, k0+extra)
+						for i := range k0 {
+							b[i] = -(i + 1)
 						}
+						b[k0-1] = lo
+						b, k := splitSpan(b, k0, mem.UnsafeString(s), lo, hi, isEOF)
+						for i := range k0 - 1 {
+							if b[i] != -(i + 1) {
+								t.Fatalf("len=%d isEOF=%v k0=%d extra=%d: b[%d] = %d, want %d",
+									n, isEOF, k0, extra, i, b[i], -(i + 1))
+							}
+						}
+						if b[k0-1] != lo {
+							t.Fatalf("len=%d isEOF=%v k0=%d extra=%d: b[k0-1] = %d, want %d",
+								n, isEOF, k0, extra, b[k0-1], lo)
+						}
+						if !slices.Equal(b[k0:k], want) {
+							t.Fatalf("len=%d isEOF=%v k0=%d extra=%d: got %v, want %v",
+								n, isEOF, k0, extra, b[k0:k], want)
+						}
+						pool.Ints.Put(b)
 					}
 				}
 			}

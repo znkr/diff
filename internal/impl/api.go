@@ -17,10 +17,12 @@ package impl
 import (
 	"fmt"
 	"hash/maphash"
+	"sync"
 
 	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/config"
 	"znkr.io/diff/internal/lines"
+	"znkr.io/diff/internal/mem"
 	"znkr.io/diff/internal/rvecs"
 )
 
@@ -56,12 +58,15 @@ func DiffLines(x, y *lines.Lines, active []block.Block, cfg config.Config) (rx, 
 	if len(active) == 0 {
 		return rx, ry
 	}
-	s := lineDiff{x: *x, y: *y, cfg: cfg}
-	if len(active) == 1 {
-		s.solveBlock(rx, ry, active[0])
+	if split := parallelSplit(active, 4096); split > 0 {
+		diffLinesParallel(rx, ry, x, y, active, split, cfg)
 		return rx, ry
 	}
-	solveBlocks(rx, ry, active, 4096, s)
+	for _, b := range active {
+		xs, xb := x.Offsets(b.X0, b.X1)
+		ys, yb := y.Offsets(b.Y0, b.Y1)
+		solveLineBlock(rx, ry, b, xs, ys, xb, yb, cfg)
+	}
 	return rx, ry
 }
 
@@ -148,20 +153,57 @@ func diffInt(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
 	s.release()
 }
 
-type lineDiff struct {
-	x, y lines.Lines
-	cfg  config.Config
-}
-
-func (d lineDiff) solveBlock(rx, ry rvecs.Vec, b block.Block) {
+func solveLineBlock(rx, ry rvecs.Vec, b block.Block, xs, ys mem.UnsafeString, xb, yb []int, cfg config.Config) {
 	if markTrivial(rx, ry, b) {
 		return
 	}
-	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
-		markSingle(rx, ry, b, func(s, t int) bool { return d.x.Line(s) == d.y.Line(t) })
+	if cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
+		markSingle(rx, ry, b, func(s, t int) bool {
+			si, ti := s-b.X0, t-b.Y0
+			return xs[xb[si]:xb[si+1]] == ys[yb[ti]:yb[ti+1]]
+		})
 		return
 	}
-	p := preprocessLines(rx, ry, b, &d.x, &d.y)
-	diffInt(rx, ry, &p, d.cfg)
+	p := preprocessLines(rx, ry, b, xs, ys, xb, yb)
+	diffInt(rx, ry, &p, cfg)
 	p.release()
+}
+
+type lineBlockOffsets struct {
+	b      block.Block
+	xb, yb []int
+}
+
+// diffLinesParallel runs the two-goroutine slow path of [DiffLines],
+// extracting right-half block offsets up front so callers' stack-allocated
+// [lines.Lines] values do not escape to the heap.
+//
+//go:noinline
+func diffLinesParallel(rx, ry rvecs.Vec, x, y *lines.Lines, bs []block.Block, split int, cfg config.Config) {
+	right := make([]lineBlockOffsets, len(bs)-split)
+	var xs, ys mem.UnsafeString
+	for i, b := range bs[split:] {
+		var xb, yb []int
+		xs, xb = x.Offsets(b.X0, b.X1)
+		ys, yb = y.Offsets(b.Y0, b.Y1)
+		right[i] = lineBlockOffsets{b: b, xb: xb, yb: yb}
+	}
+	rxR, ryR := rvecs.Make(rx.Len()-1, ry.Len()-1)
+	defer rvecs.Release(rxR, ryR)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for _, r := range right {
+			solveLineBlock(rxR, ryR, r.b, xs, ys, r.xb, r.yb, cfg)
+		}
+	})
+	for _, b := range bs[:split] {
+		xs, xb := x.Offsets(b.X0, b.X1)
+		ys, yb := y.Offsets(b.Y0, b.Y1)
+		solveLineBlock(rx, ry, b, xs, ys, xb, yb, cfg)
+	}
+	wg.Wait()
+	for _, r := range right {
+		rx.OrRange(rxR, r.b.X0, r.b.X1)
+		ry.OrRange(ryR, r.b.Y0, r.b.Y1)
+	}
 }

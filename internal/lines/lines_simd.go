@@ -16,20 +16,18 @@
 
 package lines
 
-import (
-	"simd"
-	"unsafe"
-)
+import "simd"
 
 // lineStarts scans s (whose length must be a multiple of splitUnit) for '\n'
 // bytes, writes basePos+i into dst, and returns the number of entries written.
 // len(dst) must be at least len(s).
-func lineStarts(s []byte, basePos int, dst []int) int {
+func lineStarts(s string, basePos int, dst []int) int {
 	nl := simd.BroadcastUint8s('\n')
-	n := len(s)
+	b := unsafeBytes(s)
+	n := len(b)
 	i, k := 0, 0
 	for ; i+splitUnit <= n; i += splitUnit {
-		if mask := equalMask64(s[i:i+splitUnit], nl); mask != 0 {
+		if mask := equalMask64(b[i:i+splitUnit], nl); mask != 0 {
 			k = drainMask(dst, k, basePos+i, mask)
 		}
 	}
@@ -72,8 +70,8 @@ func commonPrefix(a, b string) spanSize {
 	nl := simd.BroadcastUint8s('\n')
 	step := nl.Len()
 	step2, step3, step4 := 2*step, 3*step, 4*step
-	ab := unsafe.Slice(unsafe.StringData(a), n)
-	bb := unsafe.Slice(unsafe.StringData(b), n)
+	ab := unsafeBytes(a[:n])
+	bb := unsafeBytes(b[:n])
 	i, nlCount := 0, 0
 	// Each uint8 accumulator subtracts two 0xFF/0x00 masks per iteration (+2
 	// max per lane), so flush every 255/2 iterations to avoid uint8 overflow.
@@ -141,8 +139,8 @@ func commonSuffix(a, b string) spanSize {
 	nl := simd.BroadcastUint8s('\n')
 	step := nl.Len()
 	step2, step3, step4 := 2*step, 3*step, 4*step
-	ab := unsafe.Slice(unsafe.StringData(a[len(a)-n:]), n)
-	bb := unsafe.Slice(unsafe.StringData(b[len(b)-n:]), n)
+	ab := unsafeBytes(a[len(a)-n:])
+	bb := unsafeBytes(b[len(b)-n:])
 	i, nlCount := 0, 0
 	batchBytes := (255 / 2) * step4
 	for len(ab) >= step4 && len(bb) >= step4 {
@@ -196,6 +194,7 @@ tail:
 	return spanSize{bytes: i, lines: nlCount}
 }
 
+// sumUint8s returns the sum of all byte lanes in acc.
 func sumUint8s(acc simd.Uint8s) int {
 	return int(acc.ExtendToUint16().Add(acc.HiToLo().ExtendToUint16()).ReduceSum())
 }
