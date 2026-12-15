@@ -27,7 +27,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/tools/txtar"
 	"znkr.io/diff"
-	"znkr.io/diff/internal/benchdata"
 )
 
 // TestParseUnifiedRoundTrip checks that ParseUnified returns the hunks of the
@@ -158,42 +157,62 @@ func TestParseUnifiedHeader(t *testing.T) {
 	}
 }
 
+type parseCorpusCase struct {
+	name     string
+	diff     string
+	opts     []ParseOption
+	sections map[string]string
+}
+
+func parseCorpusCases(tb testing.TB) []parseCorpusCase {
+	tb.Helper()
+	archives, err := filepath.Glob("testdata/parse/*.test")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	cases := make([]parseCorpusCase, 0, len(archives))
+	for _, archive := range archives {
+		ar, err := txtar.ParseFile(archive)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		sections := make(map[string]string, len(ar.Files))
+		for _, f := range ar.Files {
+			name, data := f.Name, string(f.Data)
+			if n, ok := strings.CutSuffix(name, "-noeol"); ok {
+				name, data = n, strings.TrimSuffix(data, "\n")
+			}
+			sections[name] = data
+		}
+		var opts []ParseOption
+		switch mode := strings.TrimSuffix(sections["mode"], "\n"); mode {
+		case "":
+		case "headerless":
+			opts = append(opts, ParseHeaderless())
+		case "lenient":
+			opts = append(opts, ParseLenient())
+		default:
+			tb.Fatalf("%s: unknown mode %q", archive, mode)
+		}
+		cases = append(cases, parseCorpusCase{
+			name:     strings.TrimSuffix(filepath.Base(archive), ".test"),
+			diff:     sections["diff"],
+			opts:     opts,
+			sections: sections,
+		})
+	}
+	return cases
+}
+
 // TestParseUnifiedCorpus checks ParseUnified on the diffs in testdata/parse,
 // written by git diff, GNU diff, BSD diff and by hand. Each diff is parsed in
 // the mode of the mode section, "headerless" or "lenient", or in the default mode,
 // and either fails with the expected error, or has the expected files and
 // turns the x of each file into its y.
 func TestParseUnifiedCorpus(t *testing.T) {
-	archives, err := filepath.Glob("testdata/parse/*.test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, archive := range archives {
-		t.Run(strings.TrimSuffix(filepath.Base(archive), ".test"), func(t *testing.T) {
-			ar, err := txtar.ParseFile(archive)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sections := make(map[string]string)
-			for _, f := range ar.Files {
-				name, data := f.Name, string(f.Data)
-				if n, ok := strings.CutSuffix(name, "-noeol"); ok {
-					name, data = n, strings.TrimSuffix(data, "\n")
-				}
-				sections[name] = data
-			}
-
-			d := sections["diff"]
-			var opts []ParseOption
-			switch mode := strings.TrimSuffix(sections["mode"], "\n"); mode {
-			case "":
-			case "headerless":
-				opts = append(opts, ParseHeaderless())
-			case "lenient":
-				opts = append(opts, ParseLenient())
-			default:
-				t.Fatalf("unknown mode %q", mode)
-			}
+	for _, tc := range parseCorpusCases(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			d, opts, sections := tc.diff, tc.opts, tc.sections
 			files, err := ParseUnified(d, opts...)
 			filesb, errb := ParseUnified([]byte(d), opts...)
 			if fmt.Sprint(errb) != fmt.Sprint(err) || !reflect.DeepEqual(filesb, bytesFiles(files)) {
@@ -471,50 +490,31 @@ func FuzzParseUnified(f *testing.F) {
 	})
 }
 
-// BenchmarkParseUnified runs ParseUnified on the output of Unified for the
-// inputs of package benchdata. The full variants use a context larger than
-// the input, so every line is a body line. The mixed variant parses the diffs
-// of all inputs of package textdiff and internal/benchmarks.
+// BenchmarkParseUnified runs ParseUnified on the valid diffs in testdata/parse.
 func BenchmarkParseUnified(b *testing.B) {
-	for _, name := range benchdata.Names {
-		for _, c := range []struct {
-			mode string
-			opts []Option
-		}{
-			{"default", nil},
-			{"full", []Option{diff.Context(1 << 30)}},
-		} {
-			b.Run(name+"/"+c.mode, func(b *testing.B) {
-				x, y := benchdata.Load(b, name)
-				patch := Unified(x, y, c.opts...)
-				b.SetBytes(int64(len(patch)))
-				b.ReportAllocs()
-				for b.Loop() {
-					if _, err := ParseUnified(patch, ParseHeaderless()); err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
-		}
+	type input struct {
+		patch []byte
+		opts  []ParseOption
 	}
-	b.Run("mixed", func(b *testing.B) {
-		var patches [][]byte
-		var n int64
-		for _, p := range benchdata.All(b, 1<<30) {
-			patch := Unified(p.X, p.Y)
-			patches = append(patches, patch)
-			n += int64(len(patch))
+	var inputs []input
+	var n int64
+	for _, tc := range parseCorpusCases(b) {
+		if _, ok := tc.sections["error"]; ok {
+			continue
 		}
-		b.SetBytes(n)
-		b.ReportAllocs()
-		for b.Loop() {
-			for _, patch := range patches {
-				if _, err := ParseUnified(patch, ParseHeaderless()); err != nil {
-					b.Fatal(err)
-				}
+		patch := []byte(tc.diff)
+		inputs = append(inputs, input{patch: patch, opts: tc.opts})
+		n += int64(len(patch))
+	}
+	b.SetBytes(n)
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, in := range inputs {
+			if _, err := ParseUnified(in.patch, in.opts...); err != nil {
+				b.Fatal(err)
 			}
 		}
-	})
+	}
 }
 
 // bytesFiles returns files with []byte lines.

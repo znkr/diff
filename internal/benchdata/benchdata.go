@@ -12,104 +12,219 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package benchdata provides the inputs of the benchmarks in packages diff and
-// textdiff.
+// Package benchdata provides benchmark inputs from the stratified
+// 10-repository evaluation corpus.
 package benchdata
 
 import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
+	"sync"
 	"testing"
-
-	"golang.org/x/tools/txtar"
 )
-
-// Names lists the inputs that [Load] provides.
-var Names = []string{"small", "medium", "large01", "large02", "large04", "manifest", "few", "one"}
-
-var files = map[string]string{
-	"small":    "internal/benchmarks/testdata/small.test",
-	"medium":   "internal/benchmarks/testdata/medium.test",
-	"large01":  "internal/benchmarks/testdata/large_01.test",
-	"large02":  "internal/benchmarks/testdata/large_02.test",
-	"large04":  "internal/benchmarks/testdata/large_04.test",
-	"manifest": "textdiff/testdata/unified/go_78eadf5b3de568297456fe137b65ff16e8cc8bb6_src_cmd_vendor_golang.org_x_tools_internal_stdlib_manifest.go.test",
-}
-
-// Load returns the inputs x and y with the given name, one of [Names]. "few" is
-// x of large04 with 20 lines edited, and "one" is x of large04 with 1 line
-// edited.
-func Load(tb testing.TB, name string) (x, y []byte) {
-	tb.Helper()
-	switch name {
-	case "few":
-		return edit(tb, 20)
-	case "one":
-		return edit(tb, 1)
-	}
-	file, ok := files[name]
-	if !ok {
-		tb.Fatalf("unknown input %q", name)
-	}
-	return parse(tb, filepath.Join(root(tb), file))
-}
-
-// edit returns x of large04 and a copy of it with n lines edited.
-func edit(tb testing.TB, n int) (x, y []byte) {
-	x, _ = Load(tb, "large04")
-	lines := strings.SplitAfter(string(x), "\n")
-	if n == 1 {
-		lines[len(lines)/2] = "// edited " + lines[len(lines)/2]
-	} else {
-		for i := 1; i <= n; i++ {
-			j := i * len(lines) / (n + 1)
-			lines[j] = "// edited " + lines[j]
-		}
-	}
-	return x, []byte(strings.Join(lines, ""))
-}
 
 // Pair holds the inputs of a diff.
 type Pair struct{ X, Y []byte }
 
-// All returns the inputs of the test cases of package textdiff and of
-// internal/benchmarks with at most maxSize bytes, in a fixed pseudorandom
+// CorpusEntry holds a stratified real-world diff from the 10-repository
+// evaluation corpus along with its stratum metadata and integer multiplicity
+// Reps. Summing Reps across each stratum reproduces its 10,000-file eval count.
+type CorpusEntry struct {
+	ID             string
+	Stratum        string
+	Repo           string
+	File           string
+	Weight         float64
+	StratumTotal   int
+	StratumSamples int
+	Reps           int
+	N, M, DMin     int
+	X, Y           []byte
+}
+
+var (
+	corpusOnce    sync.Once
+	corpusEntries []CorpusEntry
+	corpusErr     error
+)
+
+// ManifestPath returns the path to internal/benchmarks/corpus.json.
+func ManifestPath(tb testing.TB) string {
+	tb.Helper()
+	return filepath.Join(root(tb), "internal/benchmarks/corpus.json")
+}
+
+// Corpus returns the stratified real-world evaluation corpus described by
+// internal/benchmarks/corpus.json, downloading and SHA-256-verifying it into
+// the local user cache on first use. Callers must not modify the returned slice.
+func Corpus(tb testing.TB) []CorpusEntry {
+	tb.Helper()
+	ensureLoaded(tb)
+	return corpusEntries
+}
+
+// LoadCorpus ensures that the corpus described by opts.ManifestPath is cached
+// locally and returns its entries. If opts.ManifestPath is empty, it resolves
+// internal/benchmarks/corpus.json from the current working directory.
+func LoadCorpus(ctx context.Context, opts FetchOptions) ([]CorpusEntry, error) {
+	if opts.ManifestPath == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return nil, err
+		}
+		r, err := RepoRoot(wd)
+		if err != nil {
+			return nil, err
+		}
+		opts.ManifestPath = filepath.Join(r, "internal/benchmarks/corpus.json")
+	}
+	corpusPath, err := Fetch(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return loadCachedCorpus(opts.ManifestPath, corpusPath)
+}
+
+func ensureLoaded(tb testing.TB) {
+	tb.Helper()
+	manifestPath := ManifestPath(tb)
+	corpusOnce.Do(func() {
+		corpusEntries, corpusErr = LoadCorpus(context.Background(), FetchOptions{
+			ManifestPath: manifestPath,
+			Logf:         tb.Logf,
+		})
+	})
+	if corpusErr != nil {
+		tb.Fatalf("benchdata: %v (run `go run ./internal/cmd/fetchbenchdata` to populate the local cache)", corpusErr)
+	}
+}
+
+// All returns the stratified 10-repository evaluation corpus filtered to pairs
+// with at most maxSize bytes (len(X)+len(Y) <= maxSize), expanded by each
+// entry's exact stratum multiplicity Reps and shuffled in a fixed pseudorandom
 // order.
 func All(tb testing.TB, maxSize int) []Pair {
 	tb.Helper()
-	dir := root(tb)
-	files, _ := filepath.Glob(filepath.Join(dir, "textdiff/testdata/unified/*.test"))
-	more, _ := filepath.Glob(filepath.Join(dir, "internal/benchmarks/testdata/*.test"))
-	var ps []Pair
-	for _, f := range append(files, more...) {
-		x, y := parse(tb, f)
-		if len(x)+len(y) <= maxSize {
-			ps = append(ps, Pair{x, y})
+	entries := Corpus(tb)
+	n := 0
+	for i := range entries {
+		if len(entries[i].X)+len(entries[i].Y) <= maxSize {
+			n += entries[i].Reps
+		}
+	}
+	ps := make([]Pair, 0, n)
+	for i := range entries {
+		e := &entries[i]
+		if len(e.X)+len(e.Y) > maxSize {
+			continue
+		}
+		p := Pair{X: e.X, Y: e.Y}
+		for range e.Reps {
+			ps = append(ps, p)
 		}
 	}
 	rand.New(rand.NewPCG(1, 2)).Shuffle(len(ps), func(i, j int) { ps[i], ps[j] = ps[j], ps[i] })
 	return ps
 }
 
-// parse returns the files x and y of the txtar archive at path.
-func parse(tb testing.TB, path string) (x, y []byte) {
-	tb.Helper()
-	data, err := os.ReadFile(path)
+func loadCachedCorpus(manifestPath, corpusPath string) ([]CorpusEntry, error) {
+	m, _, err := LoadManifest(manifestPath)
 	if err != nil {
-		tb.Fatal(err)
+		return nil, err
 	}
-	for _, f := range txtar.Parse(data).Files {
-		switch f.Name {
-		case "x":
-			x = f.Data
-		case "y":
-			y = f.Data
+
+	f, err := os.Open(corpusPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	blobs := make(map[string][]byte, len(m.Entries)*2)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
 		}
+		if err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			return nil, err
+		}
+		blobs[hdr.Name] = data
 	}
-	return x, y
+
+	entries := make([]CorpusEntry, 0, len(m.Entries))
+	stratumSeen := make(map[string]int)
+	for _, me := range m.Entries {
+		xb, ok := blobs[me.ID+".x"]
+		if !ok {
+			return nil, fmt.Errorf("missing %s.x in %s", me.ID, corpusPath)
+		}
+		yb, ok := blobs[me.ID+".y"]
+		if !ok {
+			return nil, fmt.Errorf("missing %s.y in %s", me.ID, corpusPath)
+		}
+		if len(xb) != me.OldBytes || len(yb) != me.NewBytes {
+			return nil, fmt.Errorf("entry %s size mismatch: got (%d, %d), want (%d, %d)",
+				me.ID, len(xb), len(yb), me.OldBytes, me.NewBytes)
+		}
+
+		idxInStratum := stratumSeen[me.Stratum]
+		stratumSeen[me.Stratum] = idxInStratum + 1
+		reps := me.StratumTotal / me.StratumSamples
+		if idxInStratum < me.StratumTotal%me.StratumSamples {
+			reps++
+		}
+
+		entries = append(entries, CorpusEntry{
+			ID:             me.ID,
+			Stratum:        me.Stratum,
+			Repo:           me.Repo,
+			File:           me.File,
+			Weight:         float64(me.StratumTotal) / float64(me.StratumSamples),
+			StratumTotal:   me.StratumTotal,
+			StratumSamples: me.StratumSamples,
+			Reps:           reps,
+			N:              me.N,
+			M:              me.M,
+			DMin:           me.DMin,
+			X:              xb,
+			Y:              yb,
+		})
+	}
+	return entries, nil
+}
+
+// RepoRoot returns the root directory of the znkr.io/diff repository, walking
+// up from dir until go.mod for module znkr.io/diff is found.
+func RepoRoot(dir string) (string, error) {
+	for {
+		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err == nil && moduleLine.Match(data) {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fmt.Errorf("benchdata: can't find the repository of module znkr.io/diff")
+		}
+		dir = parent
+	}
 }
 
 // root returns the root directory of the repository: the closest directory at
@@ -123,17 +238,11 @@ func root(tb testing.TB) string {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	for {
-		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err == nil && moduleLine.Match(data) {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			tb.Fatal("benchdata: can't find the repository of module znkr.io/diff")
-		}
-		dir = parent
+	r, err := RepoRoot(dir)
+	if err != nil {
+		tb.Fatal(err)
 	}
+	return r
 }
 
 var moduleLine = regexp.MustCompile(`(?m)^module znkr\.io/diff\s*$`)

@@ -1,90 +1,67 @@
 package benchmarks
 
 import (
-	"path/filepath"
-	"strings"
+	"math/rand/v2"
 	"testing"
 
-	"golang.org/x/tools/txtar"
 	"znkr.io/diff"
+	"znkr.io/diff/internal/benchdata"
 	"znkr.io/diff/textdiff"
 )
 
-type testdata struct {
-	name string
-	x, y []byte
-}
-
-func loadTestdata(t testing.TB) []testdata {
-	t.Helper()
-	testFiles, err := filepath.Glob("testdata/*.test")
+func countParsedEdits(tb testing.TB, impl Impl, x, y []byte) int {
+	tb.Helper()
+	files, err := textdiff.ParseUnified(impl.Diff(x, y), impl.ParseOpts...)
 	if err != nil {
-		t.Fatalf("Failed to read testdata: %v", err)
+		tb.Fatalf("%s wrote a malformed diff: %v", impl.Name, err)
 	}
-	var tests []testdata
-	for _, filename := range testFiles {
-		ar, err := txtar.ParseFile(filename)
-		if err != nil {
-			t.Fatalf("failed to parse test case: %v", err)
-		}
-		name := strings.TrimPrefix(filename, "testdata/")
-		test := testdata{
-			name: name,
-		}
-
-		for _, f := range ar.Files {
-			switch f.Name {
-			case "x":
-				test.x = f.Data
-			case "y":
-				test.y = f.Data
-			default:
-				t.Fatalf("unknown file in archive: %v", f)
+	edits := 0
+	for _, f := range files {
+		for _, h := range f.Hunks {
+			for _, e := range h.Edits {
+				if e.Op != diff.Match {
+					edits++
+				}
 			}
 		}
-		tests = append(tests, test)
 	}
-	return tests
+	return edits
 }
 
-func BenchmarkDiffs(b *testing.B) {
-	optD := make(map[string]int)
-	for _, td := range loadTestdata(b) {
-		edits := textdiff.Edits(td.x, td.y, diff.Minimal())
-		d := 0
-		for _, edit := range edits {
-			if edit.Op != diff.Match {
-				d++
-			}
-		}
-		optD[td.name] = d
-	}
+// BenchmarkCorpus benchmarks each Go diff implementation across the stratified
+// 10-repository evaluation corpus (weighted to match the 10k eval suite).
+func BenchmarkCorpus(b *testing.B) {
+	src := benchdata.Corpus(b)
+	entries := make([]benchdata.CorpusEntry, len(src))
+	copy(entries, src)
+	rand.New(rand.NewPCG(1, 2)).Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
 
 	for _, impl := range Impls {
+		if impl.MaxSize > 0 {
+			continue
+		}
 		b.Run("impl="+impl.Name, func(b *testing.B) {
-			for _, td := range loadTestdata(b) {
-				b.Run("name="+td.name, func(b *testing.B) {
-					for b.Loop() {
-						_ = impl.Diff(td.x, td.y)
+			b.ReportAllocs()
+			for b.Loop() {
+				for i := range entries {
+					e := &entries[i]
+					for range e.Reps {
+						_ = impl.Diff(e.X, e.Y)
 					}
-					b.StopTimer()
+				}
+			}
+			b.StopTimer()
 
-					files, err := textdiff.ParseUnified(impl.Diff(td.x, td.y), impl.ParseOpts...)
-					if err != nil {
-						b.Fatalf("%s wrote a malformed diff: %v", impl.Name, err)
-					}
-					edits := 0
-					for _, f := range files {
-						for _, h := range f.Hunks {
-							for _, e := range h.Edits {
-								if e.Op != diff.Match {
-									edits++
-								}
-							}
-						}
-					}
-					b.ReportMetric(float64(edits), "edits")
-				})
+			totEdits := 0
+			totOpt := 0
+			for i := range entries {
+				e := &entries[i]
+				totEdits += e.Reps * countParsedEdits(b, impl, e.X, e.Y)
+				totOpt += e.Reps * e.DMin
+			}
+			b.ReportMetric(float64(totEdits), "edits")
+			if totOpt > 0 {
+				b.ReportMetric(100*float64(totEdits-totOpt)/float64(totOpt), "err-%")
 			}
 		})
 	}

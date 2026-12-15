@@ -211,16 +211,39 @@ func all(l *Lines) []string {
 	return out
 }
 
-// BenchmarkSplitPair runs SplitPair on inputs of package benchdata.
+// BenchmarkSplitPair runs SplitPair on the stratified 10-repository evaluation
+// corpus.
 func BenchmarkSplitPair(b *testing.B) {
-	for _, name := range []string{"small", "medium", "large01", "large04", "one"} {
-		b.Run(name, func(b *testing.B) {
-			x, y := benchdata.Load(b, name)
+	allEntries := benchdata.Corpus(b)
+	for _, c := range []struct {
+		name    string
+		maxSize int
+	}{
+		{"all", 1 << 30},
+		{"small", 64 << 10},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			var entries []benchdata.CorpusEntry
+			var bytes int64
+			for i := range allEntries {
+				e := allEntries[i]
+				if len(e.X)+len(e.Y) <= c.maxSize {
+					entries = append(entries, e)
+					bytes += int64(e.Reps) * int64(len(e.X)+len(e.Y))
+				}
+			}
+			rand.New(rand.NewPCG(1, 2)).Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
+			b.SetBytes(bytes)
 			b.ReportAllocs()
 			for b.Loop() {
-				xl, yl, _, _ := SplitPair(x, y)
-				xl.Release()
-				yl.Release()
+				for i := range entries {
+					e := &entries[i]
+					for range e.Reps {
+						xl, yl, _, _ := SplitPair(e.X, e.Y)
+						xl.Release()
+						yl.Release()
+					}
+				}
 			}
 		})
 	}
