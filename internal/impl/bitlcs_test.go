@@ -491,7 +491,7 @@ func TestBitLCSExact(t *testing.T) {
 			}
 		}
 		got := applyAndCount(t, c.x, c.y, s.rx, s.ry)
-		rvecs.Release(s.rx, s.ry)
+		rvecs.Release(&s.rx, &s.ry)
 		s.release()
 		if got != want {
 			t.Fatalf("case %d (len %d vs %d): solveBitLCS edits = %d, want %d", idx, len(c.x), len(c.y), got, want)
@@ -532,7 +532,7 @@ func TestBitLCSAnchorBound(t *testing.T) {
 		s, blk := initTestSolverInt(x, y, numIDs)
 		s.solveBitLCS(blk, len(x), true, true)
 		edits := applyAndCount(t, x, y, s.rx, s.ry)
-		rvecs.Release(s.rx, s.ry)
+		rvecs.Release(&s.rx, &s.ry)
 		s.release()
 		if want := len(y) - len(x); edits != want {
 			t.Fatalf("solveBitLCS edits = %d, want %d", edits, want)
@@ -694,7 +694,7 @@ func TestBitLCSParallelParity(t *testing.T) {
 					t.Fatalf("seq idMap[%d] = %d, want 0", k, v)
 				}
 			}
-			rvecs.Release(s1.rx, s1.ry)
+			rvecs.Release(&s1.rx, &s1.ry)
 			s1.release()
 
 			s2, blk2 := initTestSolverInt(tc.x, tc.y, tc.numIDs)
@@ -705,7 +705,7 @@ func TestBitLCSParallelParity(t *testing.T) {
 					t.Fatalf("par idMap[%d] = %d, want 0", k, v)
 				}
 			}
-			rvecs.Release(s2.rx, s2.ry)
+			rvecs.Release(&s2.rx, &s2.ry)
 			s2.release()
 
 			if ePar != eSeq {
@@ -775,7 +775,7 @@ func TestBitLCSStripExact(t *testing.T) {
 		s, blk := initTestSolverInt(a, b, kSym)
 		s.solveBitLCS(blk, min(blk.X1-blk.X0, blk.Y1-blk.Y0), true, true)
 		edits := applyAndCount(t, a, b, s.rx, s.ry)
-		rvecs.Release(s.rx, s.ry)
+		rvecs.Release(&s.rx, &s.ry)
 		s.release()
 		if want := 4*kSym - 4; edits != want {
 			t.Fatalf("high-cardinality strip fallback edits = %d, want %d", edits, want)
@@ -826,7 +826,7 @@ func TestMyersBitLCSSiblingWorkspace(t *testing.T) {
 	s, blk := initTestSolverInt(x, y, alpha)
 	s.solve(blk, false)
 	_ = applyAndCount(t, x, y, s.rx, s.ry)
-	rvecs.Release(s.rx, s.ry)
+	rvecs.Release(&s.rx, &s.ry)
 	s.release()
 }
 
@@ -951,7 +951,7 @@ func BenchmarkBitLCSSolve(b *testing.B) {
 				s.init(tc.x, tc.y, xidx, yidx, rx, ry, tc.numIDs, blk.Size())
 				s.solveBitLCS(blk, len(tc.x), true, true)
 				s.release()
-				rvecs.Release(rx, ry)
+				rvecs.Release(&rx, &ry)
 			}
 		})
 	}
@@ -991,7 +991,7 @@ func BenchmarkBitLCSChildPingPong(b *testing.B) {
 		s.init(x, y, xidx, yidx, rx, ry, 48, blk.Size())
 		s.dispatchBitLCSChild(blk, n-p, true, false)
 		s.release()
-		rvecs.Release(rx, ry)
+		rvecs.Release(&rx, &ry)
 	}
 }
 
@@ -1031,7 +1031,7 @@ func BenchmarkWuBailoutCliff(b *testing.B) {
 			s.init(x, y, xidx, yidx, rx, ry, 32, blk.Size())
 			s.solveTrimmed(blk, false)
 			s.release()
-			rvecs.Release(rx, ry)
+			rvecs.Release(&rx, &ry)
 		}
 	})
 
@@ -1063,7 +1063,7 @@ func BenchmarkWuBailoutCliff(b *testing.B) {
 			s.init(x, y, xidx, yidx, rx, ry, 64, blk.Size())
 			s.solveTrimmed(blk, true)
 			s.release()
-			rvecs.Release(rx, ry)
+			rvecs.Release(&rx, &ry)
 		}
 	})
 }

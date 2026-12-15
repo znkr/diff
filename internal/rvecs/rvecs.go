@@ -20,179 +20,33 @@
 package rvecs
 
 import (
-	"math/bits"
-
+	"znkr.io/diff/internal/bitset"
 	"znkr.io/diff/internal/block"
-	"znkr.io/diff/internal/pool"
 )
 
 // Vec is a result vector: a bit vector with one bit per input element. A set
 // bit marks a changed element. The zero value has length 0.
 type Vec struct {
-	w []uint64
-	n int
+	bitset.Vec
 }
 
 // Make returns zeroed result vectors for inputs with n and m elements. Each
 // vector has one extra element at the end that stays unchanged. Call [Release]
 // when they are no longer needed.
 func Make(n, m int) (rx, ry Vec) {
-	nx, ny := words(n+1), words(m+1)
-	w := pool.Uint64s.Get(nx + ny)
-	rx = Vec{w: w[:nx], n: n + 1}
-	ry = Vec{w: w[nx:], n: m + 1}
-	return
+	a, b := bitset.MakePair(n+1, m+1)
+	return Vec{a}, Vec{b}
 }
 
-// Release returns result vectors created by [Make] to the pool. The caller must
-// not use rx or ry after Release.
-func Release(rx, ry Vec) {
-	// Make allocates rx and ry as one slice with ry directly after rx.
-	pool.Uint64s.Put(rx.w)
-}
-
-func words(n int) int { return (n + 63) / 64 }
-
-// Len returns the number of elements in v.
-func (v Vec) Len() int { return v.n }
-
-// Get reports whether element i is changed.
-func (v Vec) Get(i int) bool { return v.w[uint(i)/64]&(1<<(uint(i)%64)) != 0 }
-
-// Set marks element i as changed.
-func (v Vec) Set(i int) { v.w[uint(i)/64] |= 1 << (uint(i) % 64) }
-
-// Clear marks element i as unchanged.
-func (v Vec) Clear(i int) { v.w[uint(i)/64] &^= 1 << (uint(i) % 64) }
-
-// SetRange marks elements [i, j) as changed.
-func (v Vec) SetRange(i, j int) {
-	if i >= j {
-		return
-	}
-	lo, hi := uint(i)/64, uint(j-1)/64
-	loMask := ^uint64(0) << (uint(i) % 64)
-	hiMask := ^uint64(0) >> (63 - uint(j-1)%64)
-	if lo == hi {
-		v.w[lo] |= loMask & hiMask
-		return
-	}
-	v.w[lo] |= loMask
-	for k := lo + 1; k < hi; k++ {
-		v.w[k] = ^uint64(0)
-	}
-	v.w[hi] |= hiMask
-}
-
-// SetSorted marks the elements with the indices in idx as changed. idx must be
-// strictly increasing.
-func (v Vec) SetSorted(idx []int) {
-	if len(idx) == 0 {
-		return
-	}
-	if first, last := idx[0], idx[len(idx)-1]; last-first == len(idx)-1 {
-		// A strictly increasing idx with this span holds every index in [first,
-		// last].
-		v.SetRange(first, last+1)
-		return
-	}
-	for _, i := range idx {
-		v.Set(i)
-	}
+// Release returns result vectors created by [Make] to the pool and zeroes both
+// values. The caller must not use rx or ry after Release.
+func Release(rx, ry *Vec) {
+	bitset.ReleasePair(&rx.Vec, &ry.Vec)
 }
 
 // OrRange merges set bits from other in element range [lo, hi) into v.
 func (v Vec) OrRange(other Vec, lo, hi int) {
-	if lo >= hi {
-		return
-	}
-	wLo := uint(lo) / 64
-	wHi := uint(hi-1) / 64
-	for w := wLo; w <= wHi; w++ {
-		v.w[w] |= other.w[w]
-	}
-}
-
-// NextSet returns the smallest j >= i with element j changed, or Len() if there
-// is none.
-func (v Vec) NextSet(i int) int {
-	if i >= v.n {
-		return v.n
-	}
-	// Bits at and after n are never set.
-	k := uint(i) / 64
-	if w := v.w[k] >> (uint(i) % 64); w != 0 {
-		return i + bits.TrailingZeros64(w)
-	}
-	for k++; k < uint(len(v.w)); k++ {
-		if w := v.w[k]; w != 0 {
-			return int(k)*64 + bits.TrailingZeros64(w)
-		}
-	}
-	return v.n
-}
-
-// NextClear returns the smallest j >= i with element j unchanged, or Len() if
-// there is none.
-func (v Vec) NextClear(i int) int {
-	if i >= v.n {
-		return v.n
-	}
-	// Element Len()-1 and all bits >= Len() are always clear, so the first zero
-	// bit found is guaranteed <= v.n without a min clamp.
-	k := uint(i) / 64
-	if w := ^v.w[k] >> (uint(i) % 64); w != 0 {
-		return i + bits.TrailingZeros64(w)
-	}
-	for k++; k < uint(len(v.w)); k++ {
-		if w := ^v.w[k]; w != 0 {
-			return int(k)*64 + bits.TrailingZeros64(w)
-		}
-	}
-	return v.n
-}
-
-// PrevSet returns the largest j <= i with element j changed, or -1 if there is
-// none. i must be less than Len().
-func (v Vec) PrevSet(i int) int {
-	if i >= 0 {
-		k := uint(i) / 64
-		if w := v.w[k] << (63 - uint(i)%64); w != 0 {
-			return i - bits.LeadingZeros64(w)
-		}
-		for ; k > 0; k-- {
-			if w := v.w[k-1]; w != 0 {
-				return int(k)*64 - 1 - bits.LeadingZeros64(w)
-			}
-		}
-	}
-	return -1
-}
-
-// PrevClear returns the largest j <= i with element j unchanged, or -1 if there
-// is none. i must be less than Len().
-func (v Vec) PrevClear(i int) int {
-	if i >= 0 {
-		k := uint(i) / 64
-		if w := ^v.w[k] << (63 - uint(i)%64); w != 0 {
-			return i - bits.LeadingZeros64(w)
-		}
-		for ; k > 0; k-- {
-			if w := ^v.w[k-1]; w != 0 {
-				return int(k)*64 - 1 - bits.LeadingZeros64(w)
-			}
-		}
-	}
-	return -1
-}
-
-// OnesCount returns the number of changed elements in v.
-func (v Vec) OnesCount() int {
-	n := 0
-	for _, w := range v.w {
-		n += bits.OnesCount64(w)
-	}
-	return n
+	v.Vec.OrRange(other.Vec, lo, hi)
 }
 
 // EditsLen returns the total number of Delete, Insert, and Match operations

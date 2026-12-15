@@ -136,8 +136,8 @@ func TestIDTableBatchEquivalence(t *testing.T) {
 
 	rxS32, ryS32 := rvecs.Make(len(xs), len(ys))
 	rxS64, ryS64 := rvecs.Make(len(xs), len(ys))
-	defer rvecs.Release(rxS32, ryS32)
-	defer rvecs.Release(rxS64, ryS64)
+	defer rvecs.Release(&rxS32, &ryS32)
+	defer rvecs.Release(&rxS64, &ryS64)
 
 	pS32 := preprocessStringsWith[uint32](rxS32, ryS32, xs, ys, b)
 	pS64 := preprocessStringsWith[uint64](rxS64, ryS64, xs, ys, b)
@@ -161,8 +161,8 @@ func TestIDTableBatchEquivalence(t *testing.T) {
 
 	rxL32, ryL32 := rvecs.Make(xl.Len(), yl.Len())
 	rxL64, ryL64 := rvecs.Make(xl.Len(), yl.Len())
-	defer rvecs.Release(rxL32, ryL32)
-	defer rvecs.Release(rxL64, ryL64)
+	defer rvecs.Release(&rxL32, &ryL32)
+	defer rvecs.Release(&rxL64, &ryL64)
 
 	pL32 := preprocessLinesWith[uint32](rxL32, ryL32, &xl, &yl, b)
 	pL64 := preprocessLinesWith[uint64](rxL64, ryL64, &xl, &yl, b)
@@ -178,8 +178,8 @@ func TestIDTableBatchEquivalence(t *testing.T) {
 
 	rxC32, ryC32 := rvecs.Make(len(xs), len(ys))
 	rxC64, ryC64 := rvecs.Make(len(xs), len(ys))
-	defer rvecs.Release(rxC32, ryC32)
-	defer rvecs.Release(rxC64, ryC64)
+	defer rvecs.Release(&rxC32, &ryC32)
+	defer rvecs.Release(&rxC64, &ryC64)
 
 	pC32 := preprocessComparable[string, uint32](rxC32, ryC32, xs, ys, b)
 	pC64 := preprocessComparable[string, uint64](rxC64, ryC64, xs, ys, b)
@@ -195,8 +195,8 @@ func TestIDTableBatchEquivalence(t *testing.T) {
 
 	rxH32, ryH32 := rvecs.Make(len(xs), len(ys))
 	rxH64, ryH64 := rvecs.Make(len(xs), len(ys))
-	defer rvecs.Release(rxH32, ryH32)
-	defer rvecs.Release(rxH64, ryH64)
+	defer rvecs.Release(&rxH32, &ryH32)
+	defer rvecs.Release(&rxH64, &ryH64)
 
 	var h maphash.ComparableHasher[string]
 	pH32 := preprocessHashWith[string, uint32](rxH32, ryH32, xs, ys, b, h)
