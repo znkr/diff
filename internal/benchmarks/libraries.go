@@ -18,6 +18,7 @@ type Impl struct {
 	Name      string
 	Diff      func(x, y []byte) []byte
 	ParseOpts []textdiff.ParseOption // Options of ParseUnified that reads the output of Diff.
+	MaxSize   int                    // If >0, skip inputs with len(x)+len(y) > MaxSize.
 }
 
 var Impls = []Impl{
@@ -95,7 +96,8 @@ var Impls = []Impl{
 		ParseOpts: []textdiff.ParseOption{textdiff.ParseHeaderless()},
 	},
 	{
-		Name: "godebug",
+		Name:    "godebug",
+		MaxSize: 64 << 10,
 		Diff: func(x, y []byte) []byte {
 			return hunk([]byte(godebug.Diff(string(x), string(y))))
 		},

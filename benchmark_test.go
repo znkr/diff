@@ -16,62 +16,82 @@ package diff
 
 import (
 	"hash/maphash"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
 	"znkr.io/diff/internal/benchdata"
 )
 
-// genericInputs lists the inputs of package benchdata that BenchmarkGeneric,
-// BenchmarkGenericFunc, and BenchmarkGenericHash use.
-var genericInputs = []string{"small", "medium", "large01", "large02", "few", "manifest"}
+type lineEntry struct {
+	x, y []string
+	reps int
+}
 
-// BenchmarkGeneric runs Hunks on the lines of inputs of package benchdata as
-// []string.
-func BenchmarkGeneric(b *testing.B) {
-	for _, name := range genericInputs {
-		b.Run(name, func(b *testing.B) {
-			xs, ys := benchLines(b, name)
+func benchCorpusLines(b *testing.B, maxSize int) []lineEntry {
+	b.Helper()
+	entries := benchdata.Corpus(b)
+	ps := make([]lineEntry, 0, len(entries))
+	for i := range entries {
+		e := &entries[i]
+		if len(e.X)+len(e.Y) > maxSize {
+			continue
+		}
+		ps = append(ps, lineEntry{
+			x:    strings.SplitAfter(string(e.X), "\n"),
+			y:    strings.SplitAfter(string(e.Y), "\n"),
+			reps: e.Reps,
+		})
+	}
+	rand.New(rand.NewPCG(1, 2)).Shuffle(len(ps), func(i, j int) { ps[i], ps[j] = ps[j], ps[i] })
+	return ps
+}
+
+func benchmarkGenericCorpus(b *testing.B, run func(x, y []string)) {
+	for _, c := range []struct {
+		name    string
+		maxSize int
+	}{
+		{"all", 1 << 30},
+		{"small", 64 << 10},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			ps := benchCorpusLines(b, c.maxSize)
 			b.ReportAllocs()
 			for b.Loop() {
-				_ = Hunks(xs, ys)
+				for i := range ps {
+					p := &ps[i]
+					for range p.reps {
+						run(p.x, p.y)
+					}
+				}
 			}
 		})
 	}
 }
 
-// BenchmarkGenericFunc runs HunksFunc on the lines of inputs of package
-// benchdata as []string.
+// BenchmarkGeneric runs Hunks on []string lines of the stratified evaluation
+// corpus.
+func BenchmarkGeneric(b *testing.B) {
+	benchmarkGenericCorpus(b, func(x, y []string) {
+		_ = Hunks(x, y)
+	})
+}
+
+// BenchmarkGenericFunc runs HunksFunc on []string lines of the stratified
+// evaluation corpus.
 func BenchmarkGenericFunc(b *testing.B) {
 	eq := func(a, b string) bool { return a == b }
-	for _, name := range genericInputs {
-		b.Run(name, func(b *testing.B) {
-			xs, ys := benchLines(b, name)
-			b.ReportAllocs()
-			for b.Loop() {
-				_ = HunksFunc(xs, ys, eq)
-			}
-		})
-	}
+	benchmarkGenericCorpus(b, func(x, y []string) {
+		_ = HunksFunc(x, y, eq)
+	})
 }
 
-// BenchmarkGenericHash runs HunksHash with maphash.ComparableHasher on the
-// lines of inputs of package benchdata as []string.
+// BenchmarkGenericHash runs HunksHash with maphash.ComparableHasher on
+// []string lines of the stratified evaluation corpus.
 func BenchmarkGenericHash(b *testing.B) {
-	for _, name := range genericInputs {
-		b.Run(name, func(b *testing.B) {
-			xs, ys := benchLines(b, name)
-			b.ReportAllocs()
-			for b.Loop() {
-				_ = HunksHash(xs, ys, maphash.ComparableHasher[string]{})
-			}
-		})
-	}
-}
-
-// benchLines returns the lines of the inputs of package benchdata with the
-// given name.
-func benchLines(b *testing.B, name string) (xs, ys []string) {
-	x, y := benchdata.Load(b, name)
-	return strings.SplitAfter(string(x), "\n"), strings.SplitAfter(string(y), "\n")
+	h := maphash.ComparableHasher[string]{}
+	benchmarkGenericCorpus(b, func(x, y []string) {
+		_ = HunksHash(x, y, h)
+	})
 }

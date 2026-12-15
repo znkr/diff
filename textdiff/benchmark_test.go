@@ -22,58 +22,45 @@ import (
 	"znkr.io/diff/internal/benchdata"
 )
 
-// BenchmarkProf runs Unified with the indent heuristic on the inputs of package
-// benchdata, in the modes that matter for each input.
-func BenchmarkProf(b *testing.B) {
-	for _, c := range []struct{ in, mode string }{
-		{"small", "default"}, {"medium", "default"},
-		{"large01", "default"}, {"large01", "minimal"}, {"large01", "fast"},
-		{"large02", "default"}, {"large02", "minimal"}, {"large02", "fast"},
-		{"large04", "default"}, {"large04", "minimal"},
-		{"manifest", "default"}, {"few", "default"}, {"one", "default"},
-	} {
-		opts := []Option{IndentHeuristic()}
-		switch c.mode {
-		case "minimal":
-			opts = append(opts, diff.Minimal())
-		case "fast":
-			opts = append(opts, diff.Fast())
-		}
-		b.Run(c.in+"/"+c.mode, func(b *testing.B) {
-			x, y := benchdata.Load(b, c.in)
-			b.ReportAllocs()
-			for b.Loop() {
-				_ = Unified(x, y, opts...)
-			}
-		})
-	}
-}
-
-// BenchmarkMixed runs Unified with the indent heuristic on all inputs of
-// package textdiff and internal/benchmarks, or only those under 64 KiB, which
-// is the workload of a tool that diffs many files of varying size. The -io
-// variants copy the inputs first, like reading them from files does.
+// BenchmarkMixed runs Unified with the indent heuristic on the stratified
+// evaluation corpus (or only pairs under 64 KiB), reproducing the empirical
+// eval suite distribution. Unique corpus entries are visited in a fixed pseudorandom order and each entry is executed e.Reps times to
+// preserve exact stratum weights without thrashing L3 cache across 150+ MB.
+// The -io variants copy the inputs fresh on every call, like reading from files.
 func BenchmarkMixed(b *testing.B) {
+	allEntries := benchdata.Corpus(b)
 	for _, c := range []struct {
 		name    string
 		maxSize int
 		copy    bool
+		opts    []Option
 	}{
-		{"all", 1 << 30, false},
-		{"all-io", 1 << 30, true},
-		{"small", 64 << 10, false},
-		{"small-io", 64 << 10, true},
+		{"all", 1 << 30, false, []Option{IndentHeuristic()}},
+		{"all-io", 1 << 30, true, []Option{IndentHeuristic()}},
+		{"all-minimal", 1 << 30, false, []Option{diff.Minimal(), IndentHeuristic()}},
+		{"small", 64 << 10, false, []Option{IndentHeuristic()}},
+		{"small-io", 64 << 10, true, []Option{IndentHeuristic()}},
 	} {
 		b.Run(c.name, func(b *testing.B) {
-			ps := benchdata.All(b, c.maxSize)
+			var entries []benchdata.CorpusEntry
+			for i := range allEntries {
+				e := allEntries[i]
+				if len(e.X)+len(e.Y) <= c.maxSize {
+					entries = append(entries, e)
+				}
+			}
+			rand.New(rand.NewPCG(1, 2)).Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
 			b.ReportAllocs()
 			for b.Loop() {
-				for _, p := range ps {
-					x, y := p.X, p.Y
-					if c.copy {
-						x, y = append([]byte(nil), x...), append([]byte(nil), y...)
+				for i := range entries {
+					e := &entries[i]
+					for range e.Reps {
+						x, y := e.X, e.Y
+						if c.copy {
+							x, y = append([]byte(nil), x...), append([]byte(nil), y...)
+						}
+						_ = Unified(x, y, c.opts...)
 					}
-					_ = Unified(x, y, IndentHeuristic())
 				}
 			}
 		})
@@ -90,4 +77,41 @@ func BenchmarkMixed(b *testing.B) {
 			}
 		})
 	})
+}
+
+// BenchmarkBuckets breaks down the stratified evaluation corpus by trimmed
+// line-count bucket (N+M), matching the bucket table of the eval suite.
+func BenchmarkBuckets(b *testing.B) {
+	allEntries := benchdata.Corpus(b)
+	for _, bucket := range []struct {
+		name   string
+		lo, hi int
+	}{
+		{"0-99", 0, 99},
+		{"100-999", 100, 999},
+		{"1k-9.9k", 1000, 9999},
+		{"10k-99k", 10000, 99999},
+		{"100k+", 100000, 1 << 30},
+	} {
+		b.Run(bucket.name, func(b *testing.B) {
+			var entries []benchdata.CorpusEntry
+			for i := range allEntries {
+				e := allEntries[i]
+				nm := e.N + e.M
+				if nm >= bucket.lo && nm <= bucket.hi {
+					entries = append(entries, e)
+				}
+			}
+			rand.New(rand.NewPCG(1, 2)).Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
+			b.ReportAllocs()
+			for b.Loop() {
+				for i := range entries {
+					e := &entries[i]
+					for range e.Reps {
+						_ = Unified(e.X, e.Y, IndentHeuristic())
+					}
+				}
+			}
+		})
+	}
 }
