@@ -765,40 +765,8 @@ func TestUnifiedHeaderApply(t *testing.T) {
 	}
 }
 
-func BenchmarkUnified(b *testing.B) {
-	for _, tt := range parseTests(b) {
-		b.Run(tt.name, func(b *testing.B) {
-			for _, st := range tt.subtests {
-				b.Run(st.name, func(b *testing.B) {
-					b.ReportAllocs()
-					for b.Loop() {
-						_ = Unified(tt.x, tt.y, st.opts...)
-					}
-				})
-			}
-		})
-	}
-}
-
-// BenchmarkUnifiedSmallFiles diffs every small test input once per iteration,
-// which is the workload of a tool that diffs many small files.
-func BenchmarkUnifiedSmallFiles(b *testing.B) {
-	var tests []test
-	for _, tt := range parseTests(b) {
-		if len(tt.x)+len(tt.y) < 64<<10 {
-			tests = append(tests, tt)
-		}
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		for _, tt := range tests {
-			_ = Unified(tt.x, tt.y, IndentHeuristic())
-		}
-	}
-}
-
-// BenchmarkAppendUnifiedSmallFiles is BenchmarkUnifiedSmallFiles, but it
-// appends to a reused buffer.
+// BenchmarkAppendUnifiedSmallFiles diffs every small test input (< 64 KiB)
+// once per iteration into a reused buffer.
 func BenchmarkAppendUnifiedSmallFiles(b *testing.B) {
 	var tests []test
 	for _, tt := range parseTests(b) {
@@ -815,8 +783,8 @@ func BenchmarkAppendUnifiedSmallFiles(b *testing.B) {
 	}
 }
 
-// BenchmarkWriteUnifiedSmallFiles is BenchmarkUnifiedSmallFiles, but it writes
-// to io.Discard.
+// BenchmarkWriteUnifiedSmallFiles diffs every small test input (< 64 KiB)
+// once per iteration into io.Discard.
 func BenchmarkWriteUnifiedSmallFiles(b *testing.B) {
 	var tests []test
 	for _, tt := range parseTests(b) {

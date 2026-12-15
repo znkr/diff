@@ -15,8 +15,9 @@ import (
 )
 
 type Impl struct {
-	Name string
-	Diff func(x, y []byte) []byte
+	Name    string
+	Diff    func(x, y []byte) []byte
+	MaxSize int // If >0, skip inputs with len(x)+len(y) > MaxSize.
 }
 
 var Impls = []Impl{
@@ -51,7 +52,8 @@ var Impls = []Impl{
 		},
 	},
 	{
-		Name: "godebug",
+		Name:    "godebug",
+		MaxSize: 64 << 10,
 		Diff: func(x, y []byte) []byte {
 			return appendGodebug(nil, godebug.Diff(string(x), string(y)))
 		},

@@ -29,7 +29,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/tools/txtar"
 	"znkr.io/diff"
-	"znkr.io/diff/internal/benchdata"
 )
 
 // TestParsePatchRoundTrip checks that ParsePatch returns the hunks of the
@@ -158,52 +157,74 @@ func TestParsePatchHeader(t *testing.T) {
 	}
 }
 
+type parseCorpusCase struct {
+	name     string
+	diff     string
+	hunks    bool
+	opts     []ParseOption
+	sections map[string]string
+}
+
+func parseCorpusCases(tb testing.TB) []parseCorpusCase {
+	tb.Helper()
+	archives, err := filepath.Glob("testdata/parse/*.test")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	cases := make([]parseCorpusCase, 0, len(archives))
+	for _, archive := range archives {
+		ar, err := txtar.ParseFile(archive)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		sections := make(map[string]string, len(ar.Files))
+		for _, f := range ar.Files {
+			name, data := f.Name, string(f.Data)
+			if n, ok := strings.CutSuffix(name, "-noeol"); ok {
+				name, data = n, strings.TrimSuffix(data, "\n")
+			}
+			sections[name] = data
+		}
+		var (
+			hunks bool
+			opts  []ParseOption
+		)
+		switch mode := strings.TrimSuffix(sections["mode"], "\n"); mode {
+		case "":
+		case "hunks":
+			hunks = true
+		case "lenient":
+			opts = append(opts, ParseLenient())
+		default:
+			tb.Fatalf("%s: unknown mode %q", archive, mode)
+		}
+		cases = append(cases, parseCorpusCase{
+			name:     strings.TrimSuffix(filepath.Base(archive), ".test"),
+			diff:     sections["diff"],
+			hunks:    hunks,
+			opts:     opts,
+			sections: sections,
+		})
+	}
+	return cases
+}
+
 // TestParsePatchCorpus checks ParsePatch on the diffs in testdata/parse,
 // written by git diff, GNU diff, BSD diff and by hand. Each diff is parsed in
 // the mode of the mode section, "hunks" or "lenient", or in the default mode,
 // and either fails with the expected error, or has the expected files and
 // turns the x of each file into its y.
 func TestParsePatchCorpus(t *testing.T) {
-	archives, err := filepath.Glob("testdata/parse/*.test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, archive := range archives {
-		t.Run(strings.TrimSuffix(filepath.Base(archive), ".test"), func(t *testing.T) {
-			ar, err := txtar.ParseFile(archive)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sections := make(map[string]string)
-			for _, f := range ar.Files {
-				name, data := f.Name, string(f.Data)
-				if n, ok := strings.CutSuffix(name, "-noeol"); ok {
-					name, data = n, strings.TrimSuffix(data, "\n")
-				}
-				sections[name] = data
-			}
-
-			d := sections["diff"]
+	for _, tc := range parseCorpusCases(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			d, sections := tc.diff, tc.sections
 			var (
 				files  []File[string]
 				filesb []File[[]byte]
+				err    error
 				errb   error
 			)
-			switch mode := strings.TrimSuffix(sections["mode"], "\n"); mode {
-			case "":
-				var p Patch[string]
-				var pb Patch[[]byte]
-				p, err = ParsePatch(d)
-				pb, errb = ParsePatch([]byte(d))
-				files, filesb = p.Files, pb.Files
-				checkLenient(t, d, files, err)
-			case "lenient":
-				var p Patch[string]
-				var pb Patch[[]byte]
-				p, err = ParsePatch(d, ParseLenient())
-				pb, errb = ParsePatch([]byte(d), ParseLenient())
-				files, filesb = p.Files, pb.Files
-			case "hunks":
+			if tc.hunks {
 				var hunks []Hunk[string]
 				var hunksb []Hunk[[]byte]
 				hunks, err = ParseHunks(d)
@@ -214,8 +235,15 @@ func TestParsePatchCorpus(t *testing.T) {
 				if len(hunksb) > 0 {
 					filesb = []File[[]byte]{{Hunks: hunksb}}
 				}
-			default:
-				t.Fatalf("unknown mode %q", mode)
+			} else {
+				var p Patch[string]
+				var pb Patch[[]byte]
+				p, err = ParsePatch(d, tc.opts...)
+				pb, errb = ParsePatch([]byte(d), tc.opts...)
+				files, filesb = p.Files, pb.Files
+				if len(tc.opts) == 0 {
+					checkLenient(t, d, files, err)
+				}
 			}
 			if fmt.Sprint(errb) != fmt.Sprint(err) || !reflect.DeepEqual(filesb, bytesFiles(files)) {
 				t.Errorf("[]byte parse = %+v, %v, want string parse = %+v, %v", filesb, errb, files, err)
@@ -566,50 +594,38 @@ func FuzzParsePatch(f *testing.F) {
 	})
 }
 
-// BenchmarkParsePatch runs ParsePatch on the output of Unified for the
-// inputs of package benchdata. The full variants use a context larger than
-// the input, so every line is a body line. The mixed variant parses the diffs
-// of all inputs of package textdiff and internal/benchmarks.
+// BenchmarkParsePatch runs ParsePatch and ParseHunks on the valid diffs in testdata/parse.
 func BenchmarkParsePatch(b *testing.B) {
-	for _, name := range benchdata.Names {
-		for _, c := range []struct {
-			mode string
-			opts []Option
-		}{
-			{"default", nil},
-			{"full", []Option{diff.Context(1 << 30)}},
-		} {
-			b.Run(name+"/"+c.mode, func(b *testing.B) {
-				x, y := benchdata.Load(b, name)
-				patch := Unified(x, y, c.opts...)
-				b.SetBytes(int64(len(patch)))
-				b.ReportAllocs()
-				for b.Loop() {
-					if _, err := ParseHunks(patch); err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
-		}
+	type input struct {
+		patch []byte
+		hunks bool
+		opts  []ParseOption
 	}
-	b.Run("mixed", func(b *testing.B) {
-		var patches [][]byte
-		var n int64
-		for _, p := range benchdata.All(b, 1<<30) {
-			patch := Unified(p.X, p.Y)
-			patches = append(patches, patch)
-			n += int64(len(patch))
+	var inputs []input
+	var n int64
+	for _, tc := range parseCorpusCases(b) {
+		if _, ok := tc.sections["error"]; ok {
+			continue
 		}
-		b.SetBytes(n)
-		b.ReportAllocs()
-		for b.Loop() {
-			for _, patch := range patches {
-				if _, err := ParseHunks(patch); err != nil {
-					b.Fatal(err)
-				}
+		patch := []byte(tc.diff)
+		inputs = append(inputs, input{patch: patch, hunks: tc.hunks, opts: tc.opts})
+		n += int64(len(patch))
+	}
+	b.SetBytes(n)
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, in := range inputs {
+			var err error
+			if in.hunks {
+				_, err = ParseHunks(in.patch)
+			} else {
+				_, err = ParsePatch(in.patch, in.opts...)
+			}
+			if err != nil {
+				b.Fatal(err)
 			}
 		}
-	})
+	}
 }
 
 // bytesFiles returns files with []byte lines.

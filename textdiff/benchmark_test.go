@@ -15,79 +15,64 @@
 package textdiff
 
 import (
-	"math/rand/v2"
 	"testing"
 
 	"znkr.io/diff"
 	"znkr.io/diff/internal/benchdata"
 )
 
-// BenchmarkProf runs Unified with the indent heuristic on the inputs of package
-// benchdata, in the modes that matter for each input.
-func BenchmarkProf(b *testing.B) {
-	for _, c := range []struct{ in, mode string }{
-		{"small", "default"}, {"medium", "default"},
-		{"large01", "default"}, {"large01", "minimal"}, {"large01", "fast"},
-		{"large02", "default"}, {"large02", "minimal"}, {"large02", "fast"},
-		{"large04", "default"}, {"large04", "minimal"},
-		{"manifest", "default"}, {"few", "default"}, {"one", "default"},
+// BenchmarkMixed runs Unified with the indent heuristic on the stratified
+// evaluation corpus (or only pairs under 64 KiB), reproducing the empirical
+// eval suite distribution. The -io variants copy the inputs fresh on every
+// call, like reading from files.
+func BenchmarkMixed(b *testing.B) {
+	for _, c := range []struct {
+		name      string
+		benchOpts benchdata.Options
+		copy      bool
+		opts      []Option
+	}{
+		{"all", benchdata.Options{}, false, []Option{IndentHeuristic()}},
+		{"all-io", benchdata.Options{}, true, []Option{IndentHeuristic()}},
+		{"all-minimal", benchdata.Options{}, false, []Option{diff.Minimal(), IndentHeuristic()}},
+		{"small", benchdata.Options{MaxSize: 64 << 10}, false, []Option{IndentHeuristic()}},
+		{"small-io", benchdata.Options{MaxSize: 64 << 10}, true, []Option{IndentHeuristic()}},
+		{"all-parallel", benchdata.Options{Parallel: true}, false, []Option{IndentHeuristic()}},
 	} {
-		opts := []Option{IndentHeuristic()}
-		switch c.mode {
-		case "minimal":
-			opts = append(opts, diff.Minimal())
-		case "fast":
-			opts = append(opts, diff.Fast())
-		}
-		b.Run(c.in+"/"+c.mode, func(b *testing.B) {
-			x, y := benchdata.Load(b, c.in)
-			b.ReportAllocs()
-			for b.Loop() {
-				_ = Unified(x, y, opts...)
-			}
+		b.Run(c.name, func(b *testing.B) {
+			benchdata.Run(b, c.benchOpts, func(x, y []byte) {
+				if c.copy {
+					x, y = append([]byte(nil), x...), append([]byte(nil), y...)
+				}
+				_ = Unified(x, y, c.opts...)
+			})
 		})
 	}
 }
 
-// BenchmarkMixed runs Unified with the indent heuristic on all inputs of
-// package textdiff and internal/benchmarks, or only those under 64 KiB, which
-// is the workload of a tool that diffs many files of varying size. The -io
-// variants copy the inputs first, like reading them from files does.
-func BenchmarkMixed(b *testing.B) {
-	for _, c := range []struct {
-		name    string
-		maxSize int
-		copy    bool
+// BenchmarkBuckets breaks down the stratified evaluation corpus by trimmed
+// line-count bucket (N+M), matching the bucket table of the eval suite.
+func BenchmarkBuckets(b *testing.B) {
+	for _, bucket := range []struct {
+		name   string
+		lo, hi int
 	}{
-		{"all", 1 << 30, false},
-		{"all-io", 1 << 30, true},
-		{"small", 64 << 10, false},
-		{"small-io", 64 << 10, true},
+		{"0-99", 0, 99},
+		{"100-999", 100, 999},
+		{"1k-9.9k", 1000, 9999},
+		{"10k-99k", 10000, 99999},
+		{"100k+", 100000, 1 << 30},
 	} {
-		b.Run(c.name, func(b *testing.B) {
-			ps := benchdata.All(b, c.maxSize)
-			b.ReportAllocs()
-			for b.Loop() {
-				for _, p := range ps {
-					x, y := p.X, p.Y
-					if c.copy {
-						x, y = append([]byte(nil), x...), append([]byte(nil), y...)
-					}
-					_ = Unified(x, y, IndentHeuristic())
-				}
+		b.Run(bucket.name, func(b *testing.B) {
+			opts := benchdata.Options{
+				Filter: func(e benchdata.CorpusEntry) bool {
+					nm := e.N + e.M
+					return nm >= bucket.lo && nm <= bucket.hi
+				},
 			}
+			benchdata.Run(b, opts, func(x, y []byte) {
+				_ = Unified(x, y, IndentHeuristic())
+			})
 		})
 	}
-	b.Run("all-parallel", func(b *testing.B) {
-		ps := benchdata.All(b, 1<<30)
-		b.ReportAllocs()
-		b.RunParallel(func(pb *testing.PB) {
-			i := rand.IntN(len(ps))
-			for pb.Next() {
-				p := ps[i%len(ps)]
-				_ = Unified(p.X, p.Y, IndentHeuristic())
-				i++
-			}
-		})
-	})
 }

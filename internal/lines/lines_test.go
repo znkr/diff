@@ -211,17 +211,21 @@ func all(l *Lines) []string {
 	return out
 }
 
-// BenchmarkSplitPair runs SplitPair on inputs of package benchdata.
+// BenchmarkSplitPair runs SplitPair on the stratified evaluation corpus.
 func BenchmarkSplitPair(b *testing.B) {
-	for _, name := range []string{"small", "medium", "large01", "large04", "one"} {
-		b.Run(name, func(b *testing.B) {
-			x, y := benchdata.Load(b, name)
-			b.ReportAllocs()
-			for b.Loop() {
+	for _, c := range []struct {
+		name string
+		opts benchdata.Options
+	}{
+		{"all", benchdata.Options{}},
+		{"small", benchdata.Options{MaxSize: 64 << 10}},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			benchdata.Run(b, c.opts, func(x, y []byte) {
 				xl, yl, _, _ := SplitPair(x, y)
 				xl.Release()
 				yl.Release()
-			}
+			})
 		})
 	}
 }

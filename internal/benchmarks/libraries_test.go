@@ -2,9 +2,10 @@ package benchmarks
 
 import (
 	"bytes"
-	"strings"
+	"path/filepath"
 	"testing"
 
+	"golang.org/x/tools/txtar"
 	"znkr.io/diff/textdiff"
 )
 
@@ -72,14 +73,38 @@ func TestImpls(t *testing.T) {
 }
 
 func TestImplsTestdata(t *testing.T) {
-	for _, td := range loadTestdata(t) {
-		if strings.HasPrefix(td.name, "large_") {
+	files, err := filepath.Glob("../../textdiff/testdata/unified/*.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no testdata files found")
+	}
+	for _, filename := range files {
+		ar, err := txtar.ParseFile(filename)
+		if err != nil {
+			t.Fatalf("failed to parse %s: %v", filename, err)
+		}
+		var x, y []byte
+		for _, f := range ar.Files {
+			switch f.Name {
+			case "x":
+				x = f.Data
+			case "y":
+				y = f.Data
+			}
+		}
+		if len(x)+len(y) > 64<<10 {
 			continue
 		}
-		t.Run(td.name, func(t *testing.T) {
+		name := filepath.Base(filename)
+		t.Run(name, func(t *testing.T) {
 			for _, impl := range Impls {
+				if impl.MaxSize > 0 && len(x)+len(y) > impl.MaxSize {
+					continue
+				}
 				t.Run(impl.Name, func(t *testing.T) {
-					checkDiff(t, impl, td.x, td.y)
+					checkDiff(t, impl, x, y)
 				})
 			}
 		})
