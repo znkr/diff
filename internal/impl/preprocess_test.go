@@ -88,8 +88,8 @@ func TestPreprocessLinesMatchesStrings(t *testing.T) {
 			b := block.Make(0, 0, len(xs), len(ys))
 			rxS, ryS := rvecs.Make(len(xs), len(ys))
 			rxL, ryL := rvecs.Make(xl.Len(), yl.Len())
-			defer rvecs.Release(rxS, ryS)
-			defer rvecs.Release(rxL, ryL)
+			defer rvecs.Release(&rxS, &ryS)
+			defer rvecs.Release(&rxL, &ryL)
 
 			pS := preprocess(rxS, ryS, xs, ys, b)
 			defer pS.release()
@@ -124,7 +124,7 @@ func BenchmarkPreprocessLines(b *testing.B) {
 		for i := range items {
 			items[i].xl.Release()
 			items[i].yl.Release()
-			rvecs.Release(items[i].rx, items[i].ry)
+			rvecs.Release(&items[i].rx, &items[i].ry)
 		}
 	}()
 	b.ReportAllocs()
@@ -157,7 +157,7 @@ func BenchmarkPreprocessStrings(b *testing.B) {
 	}
 	defer func() {
 		for i := range items {
-			rvecs.Release(items[i].rx, items[i].ry)
+			rvecs.Release(&items[i].rx, &items[i].ry)
 		}
 	}()
 	b.ReportAllocs()
@@ -220,8 +220,8 @@ func TestPreprocessIntsCompact(t *testing.T) {
 			b := block.Make(0, 0, len(tc.x), len(tc.y))
 			rxC, ryC := rvecs.Make(len(tc.x), len(tc.y))
 			rxH, ryH := rvecs.Make(len(tc.x), len(tc.y))
-			defer rvecs.Release(rxC, ryC)
-			defer rvecs.Release(rxH, ryH)
+			defer rvecs.Release(&rxC, &ryC)
+			defer rvecs.Release(&rxH, &ryH)
 
 			pC, ok := preprocessIntsCompact(rxC, ryC, tc.x, tc.y, b)
 			if ok != tc.wantOK {
@@ -279,7 +279,7 @@ func BenchmarkPreprocessInts(b *testing.B) {
 
 		b.Run(tc.name+"/compact", func(b *testing.B) {
 			rx, ry := rvecs.Make(len(xs), len(ys))
-			defer rvecs.Release(rx, ry)
+			defer rvecs.Release(&rx, &ry)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
@@ -292,7 +292,7 @@ func BenchmarkPreprocessInts(b *testing.B) {
 		})
 		b.Run(tc.name+"/hash", func(b *testing.B) {
 			rx, ry := rvecs.Make(len(xs), len(ys))
-			defer rvecs.Release(rx, ry)
+			defer rvecs.Release(&rx, &ry)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {

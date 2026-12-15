@@ -198,7 +198,7 @@ func (s *solverInt) markKnownLCS(b block.Block, lcs int) bool {
 //go:noinline
 func (s *solverInt) dispatchBitLCSParallel(left, right block.Block, fwdLCS, bwdLCS int, optimal bool) {
 	rxR, ryR := rvecs.Make(s.rx.Len()-1, s.ry.Len()-1)
-	defer rvecs.Release(rxR, ryR)
+	defer rvecs.Release(&rxR, &ryR)
 
 	x, y, xidx, yidx := s.x, s.y, s.xidx, s.yidx
 	numIDs, costDiag := s.numIDs, s.costDiag

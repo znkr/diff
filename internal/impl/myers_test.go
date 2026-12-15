@@ -112,7 +112,7 @@ func TestMyersSplit(t *testing.T) {
 		y, tmin, tmax := parseSplitInput(tt.inY)
 
 		m, b0 := initTestSolverFunc([]byte(x), []byte(y), eq)
-		defer rvecs.Release(m.rx, m.ry)
+		defer rvecs.Release(&m.rx, &m.ry)
 		defer m.release()
 		if smin < b0.X0 || smax > b0.X1 {
 			t.Fatalf("invalid test case: s outside of valid range: [%v, %v] not in [%v, %v]", smin, smax, b0.X0, b0.X1)
@@ -166,7 +166,7 @@ func TestMyersCompare_commonPrefixSuffix(t *testing.T) {
 				got++
 			}
 		}
-		rvecs.Release(m.rx, m.ry)
+		rvecs.Release(&m.rx, &m.ry)
 		m.release()
 		if got != tt.want {
 			t.Errorf("compare(%q, %q) between the first and last element = %d edits, want %d", tt.x, tt.y, got, tt.want)
@@ -193,7 +193,7 @@ func TestMyersSplit_largeRandomInputs(t *testing.T) {
 			}
 
 			m, b := initTestSolverFunc(x, y, eq)
-			defer rvecs.Release(m.rx, m.ry)
+			defer rvecs.Release(&m.rx, &m.ry)
 			defer m.release()
 			r := m.myers.splitMyers(b, false, eq)
 			if !slices.Equal(x[r.mid.X0:r.mid.X1], y[r.mid.Y0:r.mid.Y1]) {
@@ -228,7 +228,7 @@ func TestMyersSplit_largeSimilarInputs(t *testing.T) {
 			}
 
 			m, b := initTestSolverFunc(x, y, eq)
-			defer rvecs.Release(m.rx, m.ry)
+			defer rvecs.Release(&m.rx, &m.ry)
 			defer m.release()
 			r := m.myers.splitMyers(b, false, eq)
 			if !slices.Equal(x[r.mid.X0:r.mid.X1], y[r.mid.Y0:r.mid.Y1]) {
@@ -251,7 +251,7 @@ func FuzzMyersSplit(f *testing.F) {
 	eq := func(a, b byte) bool { return a == b }
 	f.Fuzz(func(t *testing.T, x, y []byte, optimal bool) {
 		m, b := initTestSolverFunc(x, y, eq)
-		defer rvecs.Release(m.rx, m.ry)
+		defer rvecs.Release(&m.rx, &m.ry)
 		defer m.release()
 
 		if b.X0 == b.X1 && b.Y0 == b.Y1 {
@@ -281,7 +281,7 @@ func FuzzMyersSplit(f *testing.F) {
 				yi[i] = int(c)
 			}
 			si, bi := initTestSolverInt(xi, yi, 256)
-			defer rvecs.Release(si.rx, si.ry)
+			defer rvecs.Release(&si.rx, &si.ry)
 			defer si.release()
 			if bi.X1-bi.X0 >= 2 && bi.Y1-bi.Y0 >= 2 {
 				si.myers.prepare(si.x, si.y, bi, si.maxDiag, si.costDiag)
@@ -392,7 +392,7 @@ func TestMyersCompare_vArrayBounds(t *testing.T) {
 				t.Fatalf("len(vf) = %d, want %d", got, want)
 			}
 			my.solve(b, optimal, eq)
-			rvecs.Release(my.rx, my.ry)
+			rvecs.Release(&my.rx, &my.ry)
 			my.release()
 		}
 	}
@@ -518,7 +518,7 @@ func TestWuMinimalExact(t *testing.T) {
 		mi, b := initTestSolverInt(x, y, 0)
 		mi.solveTrimmed(b, true)
 		gotInt := applyAndCount(t, x, y, mi.rx, mi.ry)
-		rvecs.Release(mi.rx, mi.ry)
+		rvecs.Release(&mi.rx, &mi.ry)
 		mi.release()
 		if gotInt != want {
 			t.Fatalf("case %d (len %d vs %d): solverInt minimal edits = %d, want %d", idx, len(x), len(y), gotInt, want)
@@ -527,7 +527,7 @@ func TestWuMinimalExact(t *testing.T) {
 		mg, b := initTestSolverFunc(x, y, eq)
 		mg.solveTrimmed(b, true, eq)
 		gotGen := applyAndCount(t, x, y, mg.rx, mg.ry)
-		rvecs.Release(mg.rx, mg.ry)
+		rvecs.Release(&mg.rx, &mg.ry)
 		mg.release()
 		if gotGen != want {
 			t.Fatalf("case %d (len %d vs %d): solverFunc[int] minimal edits = %d, want %d", idx, len(x), len(y), gotGen, want)
@@ -577,7 +577,7 @@ func TestWuDefaultHeuristics(t *testing.T) {
 		mi, b := initTestSolverInt(x, y, 100000)
 		mi.solveTrimmed(b, false)
 		editsInt := applyAndCount(t, x, y, mi.rx, mi.ry)
-		rvecs.Release(mi.rx, mi.ry)
+		rvecs.Release(&mi.rx, &mi.ry)
 		mi.release()
 		if editsInt > 3000 {
 			t.Fatalf("solverInt GOOD_DIAGONAL produced unexpectedly large diff: edits=%d", editsInt)
@@ -586,7 +586,7 @@ func TestWuDefaultHeuristics(t *testing.T) {
 		mg, b := initTestSolverFunc(x, y, eq)
 		mg.solveTrimmed(b, false, eq)
 		editsGen := applyAndCount(t, x, y, mg.rx, mg.ry)
-		rvecs.Release(mg.rx, mg.ry)
+		rvecs.Release(&mg.rx, &mg.ry)
 		mg.release()
 		if editsGen > 3000 {
 			t.Fatalf("solverFunc[int] GOOD_DIAGONAL produced unexpectedly large diff: edits=%d", editsGen)
@@ -600,14 +600,14 @@ func TestWuDefaultHeuristics(t *testing.T) {
 		mi.myers.costLimit = 320
 		mi.solveTrimmed(b, false)
 		applyAndCount(t, x, y, mi.rx, mi.ry)
-		rvecs.Release(mi.rx, mi.ry)
+		rvecs.Release(&mi.rx, &mi.ry)
 		mi.release()
 
 		mg, b := initTestSolverFunc(x, y, eq)
 		mg.myers.costLimit = 320
 		mg.solveTrimmed(b, false, eq)
 		applyAndCount(t, x, y, mg.rx, mg.ry)
-		rvecs.Release(mg.rx, mg.ry)
+		rvecs.Release(&mg.rx, &mg.ry)
 		mg.release()
 	}
 }

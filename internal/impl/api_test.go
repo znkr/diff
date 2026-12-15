@@ -459,10 +459,10 @@ func TestSolveBlocks(t *testing.T) {
 				}
 			}
 			if rx.Get(i) != wantX || ry.Get(i) != wantY {
-				rvecs.Release(rx, ry)
+				rvecs.Release(&rx, &ry)
 				t.Fatalf("minElems=%d index %d: got (%v,%v), want (%v,%v)", minElems, i, rx.Get(i), ry.Get(i), wantX, wantY)
 			}
 		}
-		rvecs.Release(rx, ry)
+		rvecs.Release(&rx, &ry)
 	}
 }

@@ -555,5 +555,5 @@ func (d *lineDiff[T]) yLine(i int) T {
 func (d *lineDiff[T]) release() {
 	d.x.Release()
 	d.y.Release()
-	rvecs.Release(d.rx, d.ry)
+	rvecs.Release(&d.rx, &d.ry)
 }

@@ -89,7 +89,7 @@ func solveBlocksParallel[S blockSolver](rx, ry rvecs.Vec, s S, bs []block.Block,
 	right := make([]block.Block, len(bs)-split)
 	copy(right, bs[split:])
 	rxR, ryR := rvecs.Make(rx.Len()-1, ry.Len()-1)
-	defer rvecs.Release(rxR, ryR)
+	defer rvecs.Release(&rxR, &ryR)
 	parallel.Run(
 		func() {
 			for _, b := range bs[:split] {

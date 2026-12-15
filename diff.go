@@ -71,7 +71,7 @@ type Hunk[T any] struct {
 func Hunks[T comparable](x, y []T, opts ...Option) []Hunk[T] {
 	cfg := config.FromOptions(opts, config.Context|config.Minimal|config.Fast)
 	rx, ry := impl.Diff(x, y, cfg)
-	defer rvecs.Release(rx, ry)
+	defer rvecs.Release(&rx, &ry)
 	return hunks(x, y, rx, ry, cfg.Context)
 }
 
@@ -96,7 +96,7 @@ func Hunks[T comparable](x, y []T, opts ...Option) []Hunk[T] {
 func HunksFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Hunk[T] {
 	cfg := config.FromOptions(opts, config.Context|config.Minimal)
 	rx, ry := impl.DiffFunc(x, y, eq, cfg)
-	defer rvecs.Release(rx, ry)
+	defer rvecs.Release(&rx, &ry)
 	return hunks(x, y, rx, ry, cfg.Context)
 }
 
@@ -122,7 +122,7 @@ func HunksFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Hunk[T] 
 func HunksHash[T any](x, y []T, h maphash.Hasher[T], opts ...Option) []Hunk[T] {
 	cfg := config.FromOptions(opts, config.Context|config.Minimal|config.Fast)
 	rx, ry := impl.DiffHash(x, y, h, cfg)
-	defer rvecs.Release(rx, ry)
+	defer rvecs.Release(&rx, &ry)
 	return hunks(x, y, rx, ry, cfg.Context)
 }
 
@@ -167,7 +167,7 @@ func hunks[T any](x, y []T, rx, ry rvecs.Vec, context int) []Hunk[T] {
 func Edits[T comparable](x, y []T, opts ...Option) []Edit[T] {
 	cfg := config.FromOptions(opts, config.Minimal|config.Fast)
 	rx, ry := impl.Diff(x, y, cfg)
-	defer rvecs.Release(rx, ry)
+	defer rvecs.Release(&rx, &ry)
 	return edits(x, y, rx, ry)
 }
 
@@ -188,7 +188,7 @@ func Edits[T comparable](x, y []T, opts ...Option) []Edit[T] {
 func EditsFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Edit[T] {
 	cfg := config.FromOptions(opts, config.Minimal)
 	rx, ry := impl.DiffFunc(x, y, eq, cfg)
-	defer rvecs.Release(rx, ry)
+	defer rvecs.Release(&rx, &ry)
 	return edits(x, y, rx, ry)
 }
 
@@ -210,7 +210,7 @@ func EditsFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Edit[T] 
 func EditsHash[T any](x, y []T, h maphash.Hasher[T], opts ...Option) []Edit[T] {
 	cfg := config.FromOptions(opts, config.Minimal|config.Fast)
 	rx, ry := impl.DiffHash(x, y, h, cfg)
-	defer rvecs.Release(rx, ry)
+	defer rvecs.Release(&rx, &ry)
 	return edits(x, y, rx, ry)
 }
 
