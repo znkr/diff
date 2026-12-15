@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"znkr.io/diff/internal/bitset"
 	"znkr.io/diff/internal/block"
 )
 
@@ -74,10 +75,26 @@ func TestAppendHunks(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := AppendHunks(nil, fromBools(tt.rx), fromBools(tt.ry), tt.context)
+			rx, ry := fromBools(tt.rx), fromBools(tt.ry)
+			defer rx.Release()
+			defer ry.Release()
+			got := AppendHunks(nil, rx, ry, tt.context)
 			if diff := cmp.Diff(tt.wantHunks, got); diff != "" {
 				t.Errorf("AppendHunks(...) result are different [-want,+got]:\n%s", diff)
 			}
 		})
 	}
+}
+
+func fromBools(r []bool) Vec {
+	if len(r) == 0 {
+		return Vec{}
+	}
+	v := Vec{bitset.Make(len(r))}
+	for i, b := range r {
+		if b {
+			v.Set(i)
+		}
+	}
+	return v
 }
