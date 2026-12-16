@@ -14,6 +14,13 @@ fi
 REPOS_DIR="${REPOS_DIR:-$CACHE_DIR/repos}"
 
 GO_BIN="${GO_BIN:-go}"
+# Benchmarks run on the newest Go build, release candidates included. The
+# go.dev release feed lists builds newest first.
+if [ -z "${GOTOOLCHAIN:-}" ]; then
+    GOTOOLCHAIN="$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' |
+        python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["version"])')"
+    export GOTOOLCHAIN
+fi
 CC_BIN="${CC:-cc}"
 SAMPLE_COMMITS="${SAMPLE_COMMITS:-1000}"
 MAX_FILES="${MAX_FILES:-1000}"
