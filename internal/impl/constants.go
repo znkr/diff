@@ -50,8 +50,14 @@ const (
 // Constants for exact linear-space Bit-Parallel LCS fallback (myersInt only).
 const (
 	// bitLCSMinSide is the minimum length of the shorter side before
-	// dispatching to bit-parallel LCS (smaller inputs are faster in Myers/Wu).
+	// dispatching from Myers/Wu to bit-parallel LCS.
 	bitLCSMinSide = 64
+
+	// bitLCSChildMinSide and bitLCSChildMinP are the lower bounds for keeping a
+	// Hirschberg child in bit-parallel LCS (where idMap is already allocated
+	// and exact p is known, so 1-word Bit-LCS beats quadratic Myers/Wu).
+	bitLCSChildMinSide = 32
+	bitLCSChildMinP    = 16
 
 	// bitLCSMinCost is the minimum Myers d before checking the unconditional
 	// bit-parallel LCS crossover.

@@ -26,7 +26,7 @@ import (
 // integer IDs:
 //
 //  1. Trivial shortcuts (0xM, Nx0, 1x1, and 1xN / Nx1 single-element scans)
-//  2. Linear-space Myers for near-square subproblems (|N - M| < 16)
+//  2. Linear-space Myers for near-square subproblems (|N - M| < 4)
 //  3. Potential-Guided Bidirectional Myers-Wu for asymmetric subproblems
 //  4. Bit-Parallel LCS with Hirschberg divide-and-conquer when Myers or Wu
 //     hits its crossover threshold, routing low-edit Hirschberg leaves back to
@@ -83,7 +83,7 @@ func (s *solverInt) solveTrimmed(b block.Block, optimal bool) {
 	allowBitLCS := s.numIDs > 0 && min(N, M) <= int(bitLCSPosMask) &&
 		(optimal || uint64(N)*uint64(M) <= costLim*costLim*bitLCSDefaultAreaFactor)
 
-	if N-M >= 16 {
+	if N-M >= 4 {
 		r := s.myers.splitWu(b, optimal, allowBitLCS)
 		switch r.outcome {
 		case splitSubseq:
@@ -97,7 +97,7 @@ func (s *solverInt) solveTrimmed(b block.Block, optimal bool) {
 		return
 	}
 
-	if M-N >= 16 {
+	if M-N >= 4 {
 		s.myers.swapXY()
 		r := s.myers.splitWu(b.Swap(), optimal, allowBitLCS)
 		s.myers.swapXY()
@@ -224,7 +224,7 @@ func (s *solverInt) dispatchBitLCSChild(b block.Block, lcs int, optimal, allowPa
 	minNM, maxNM := min(N, M), max(N, M)
 	p := minNM - lcs
 	delta := maxNM - minNM
-	if minNM >= bitLCSMinSide && p >= bitLCSMinP && uint64(p)*uint64(delta+p/2) >= uint64(N)*uint64(M)/bitLCSChildFactor {
+	if minNM >= bitLCSChildMinSide && p >= bitLCSChildMinP && uint64(p)*uint64(delta+p/2) >= uint64(N)*uint64(M)/bitLCSChildFactor {
 		s.solveBitLCS(b, p, optimal, allowPar)
 		return
 	}

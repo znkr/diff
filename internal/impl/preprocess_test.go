@@ -153,9 +153,9 @@ func BenchmarkPreprocessStrings(b *testing.B) {
 
 func TestPreprocessIntsCompact(t *testing.T) {
 	cases := []struct {
-		name    string
-		x, y    []int
-		wantOK  bool
+		name   string
+		x, y   []int
+		wantOK bool
 	}{
 		{
 			name:   "negative_and_out_of_range_y",
