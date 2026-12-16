@@ -18,6 +18,7 @@ import (
 	"hash/maphash"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -372,8 +373,12 @@ func TestParallelSplit(t *testing.T) {
 		{X0: 64, X1: 65, Y0: 64, Y1: 65},
 		{X0: 90, X1: 150, Y0: 90, Y1: 150},
 	}
-	if got := parallelSplit(bs, 100); got != 1 {
-		t.Fatalf("parallelSplit = %d, want 1", got)
+	want := 1
+	if runtime.GOMAXPROCS(0) <= 1 {
+		want = 0
+	}
+	if got := parallelSplit(bs, 100); got != want {
+		t.Fatalf("parallelSplit = %d, want %d", got, want)
 	}
 	if got := parallelSplit(bs, 1000); got != 0 {
 		t.Fatalf("parallelSplit(minElems=1000) = %d, want 0", got)
@@ -414,5 +419,307 @@ func TestSolveBlocks(t *testing.T) {
 			}
 		}
 		rvecs.Release(&rx, &ry)
+	}
+}
+
+// Prefix of 20 sub-threshold runs (<64) separated by one-sided mismatches
+// creates 520 prefix anchors stripped after preprocessing, followed by a
+// 900-element repetitive tail with a single isolated corner anchor.
+func TestDiffDegenerateAnchor(t *testing.T) {
+	var x, y []int
+	seq := 1000
+	for k := range 20 {
+		x = append(x, -100-k)
+		y = append(y, -500-k)
+		for range 26 {
+			x = append(x, seq)
+			y = append(y, seq)
+			seq++
+		}
+	}
+	tailStart := len(x)
+	for i := range 2600 {
+		v := i % 8
+		x = append(x, v)
+		if i%31 == 0 {
+			y = append(y, (v+1)%8)
+		} else {
+			y = append(y, v)
+		}
+	}
+	// Place one isolated 1:1 anchor connecting the last element of x to an
+	// interior position of y's tail.
+	x[len(x)-1] = 99_999
+	y[tailStart+180] = 99_999
+
+	rxMin, ryMin := Diff(x, y, config.Config{Mode: config.ModeMinimal})
+	minEdits := countEdits(t, x, y, rxMin, ryMin)
+	rvecs.Release(&rxMin, &ryMin)
+
+	rxDef, ryDef := Diff(x, y, config.Config{Mode: config.ModeDefault})
+	defEdits := countEdits(t, x, y, rxDef, ryDef)
+	rvecs.Release(&rxDef, &ryDef)
+
+	if defEdits != minEdits {
+		t.Fatalf("ModeDefault edits = %d, want %d (degenerate anchor split)", defEdits, minEdits)
+	}
+}
+
+// Construct a (2000, 1600) subsequence diff (P == 0, 400 edits) whose
+// unique anchors are sparse (nanchors*128 < totalDiag) and form a skewed
+// expanded match connecting x[:60] to y[len(y)-60:] (large enough to pass
+// matched*64 >= totalDiag if splitAtAnchors ran). ModeDefault must skip
+// splitAtAnchors and match ModeMinimal.
+func TestDiffSparseAnchors(t *testing.T) {
+	var x, y []int
+	for i := range 3000 {
+		v := i % 64
+		x = append(x, v)
+		if i%5 != 0 {
+			y = append(y, v)
+		}
+	}
+	// Replace the middle of a 60-element common tail/head block with unique
+	// skewed anchors connecting start of x to end of y.
+	for k := range 60 {
+		v := 500 + (k % 8)
+		if k == 30 {
+			v = 99_999
+		}
+		x[10+k] = v
+		y[len(y)-70+k] = v
+	}
+
+	rxMin, ryMin := Diff(x, y, config.Config{Mode: config.ModeMinimal})
+	minEdits := countEdits(t, x, y, rxMin, ryMin)
+	rvecs.Release(&rxMin, &ryMin)
+
+	rxDef, ryDef := Diff(x, y, config.Config{Mode: config.ModeDefault})
+	defEdits := countEdits(t, x, y, rxDef, ryDef)
+	rvecs.Release(&rxDef, &ryDef)
+	if defEdits != minEdits {
+		t.Fatalf("ModeDefault edits = %d, want %d (sparse anchor split should be skipped)", defEdits, minEdits)
+	}
+}
+
+// Prefix of 100 unique anchors interleaved with one-sided elements survives
+// raw trimBounds(x, y) and inflates p.nanchors, then gets stripped by
+// trimBounds(p.x0, p.y0), leaving a dense active block with only 1 skewed
+// anchor expanding to a 60-element match. ModeDefault must compute active
+// anchors inside b (n=1, 1*128 < totalDiag) and skip splitAtAnchors.
+func TestDiffTrimmedPrefixAnchors(t *testing.T) {
+	var x, y []int
+	for i := range 100 {
+		x = append(x, -1000-i, 100+i)
+		y = append(y, -2000-i, 100+i)
+	}
+	baseX := len(x)
+	for i := range 3000 {
+		v := i % 32
+		x = append(x, v)
+		if i%5 != 0 {
+			y = append(y, v)
+		}
+	}
+	// Replace a 60-element span at the start of the active region of x and end
+	// of y with a skewed match containing one 1:1 anchor.
+	for k := range 60 {
+		v := 5000 + (k % 8)
+		if k == 30 {
+			v = 99_999
+		}
+		x[baseX+10+k] = v
+		y[len(y)-70+k] = v
+	}
+
+	rxPre, ryPre := rvecs.Make(len(x), len(y))
+	bRaw := trimBounds(x, y, block.Make(0, 0, len(x), len(y)))
+	p := preprocess(rxPre, ryPre, x, y, bRaw)
+	bTrim := trimBounds(p.x0, p.y0, block.Make(0, 0, len(p.x0), len(p.y0)))
+	if p.nanchors != 101 {
+		t.Fatalf("p.nanchors = %d, want 101", p.nanchors)
+	}
+	if got := activeAnchors(&p, bTrim); got != 1 {
+		t.Fatalf("activeAnchors = %d, want 1", got)
+	}
+	p.release()
+	rvecs.Release(&rxPre, &ryPre)
+
+	rxMin, ryMin := Diff(x, y, config.Config{Mode: config.ModeMinimal})
+	minEdits := countEdits(t, x, y, rxMin, ryMin)
+	rvecs.Release(&rxMin, &ryMin)
+
+	rxDef, ryDef := Diff(x, y, config.Config{Mode: config.ModeDefault})
+	defEdits := countEdits(t, x, y, rxDef, ryDef)
+	rvecs.Release(&rxDef, &ryDef)
+	if defEdits != minEdits {
+		t.Fatalf("ModeDefault edits = %d, want %d (trimmed prefix anchors must not defeat sparsity gate)", defEdits, minEdits)
+	}
+}
+
+// Verify both the subtract-trimmed branch (trimmed <= active) and the
+// scan-active branch (trimmed > active) return exact counts.
+func TestActiveAnchors(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		preAnc, actAnc int
+		actDup, sufAnc int
+	}{
+		{"untrimmed", 0, 5, 4, 0},
+		{"trimmed_smaller", 3, 2, 10, 2},
+		{"trimmed_larger", 20, 1, 3, 15},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var x, y []int
+			id := 100
+			for range tc.preAnc {
+				x = append(x, id)
+				y = append(y, id)
+				id++
+			}
+			for i := range tc.actDup {
+				x = append(x, i%2)
+				y = append(y, 1-(i%2))
+			}
+			for range tc.actAnc {
+				x = append(x, id)
+				y = append(y, id)
+				id++
+			}
+			// Keep the active range trimmed at the boundary before suffix.
+			x = append(x, 0, 1)
+			y = append(y, 1, 0)
+			for range tc.sufAnc {
+				x = append(x, id)
+				y = append(y, id)
+				id++
+			}
+
+			rx, ry := rvecs.Make(len(x), len(y))
+			p := preprocess(rx, ry, x, y, block.Make(0, 0, len(x), len(y)))
+			b := trimBounds(p.x0, p.y0, block.Make(0, 0, len(p.x0), len(p.y0)))
+			got := activeAnchors(&p, b)
+			p.release()
+			rvecs.Release(&rx, &ry)
+			if got != tc.actAnc {
+				t.Fatalf("activeAnchors = %d, want %d", got, tc.actAnc)
+			}
+		})
+	}
+}
+
+func TestIsSubseq(t *testing.T) {
+	cases := []struct {
+		name string
+		a, b []int
+		want bool
+	}{
+		{"empty_b", []int{1, 2, 3}, nil, true},
+		{"both_empty", nil, nil, true},
+		{"a_shorter", []int{1, 2}, []int{1, 2, 3}, false},
+		{"equal", []int{1, 2, 3}, []int{1, 2, 3}, true},
+		{"subseq_scattered", []int{9, 1, 8, 2, 7, 3, 6}, []int{1, 2, 3}, true},
+		{"early_skip_exhausted", []int{9, 8, 1, 2, 3}, []int{1, 2, 3, 4}, false},
+		{"out_of_order", []int{1, 3, 2, 4}, []int{1, 2, 3, 4}, false},
+		{"tail_mismatch", []int{1, 2, 9, 4, 5}, []int{1, 2, 3, 4}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isSubseq(tc.a, tc.b); got != tc.want {
+				t.Fatalf("isSubseq(%v, %v) = %v, want %v", tc.a, tc.b, got, tc.want)
+			}
+		})
+	}
+}
+
+// Exercise solverInt.solveTrimmed across |N - M| in [4, 15] (both X > Y and Y >
+// X) for P == 0 and P > 0, verifying exact minimal edits in both optimal and
+// default modes.
+func TestSolverIntSmallDeltaWu(t *testing.T) {
+	rng := rand.New(rand.NewPCG(13, 37))
+	for _, delta := range []int{4, 7, 15} {
+		for _, pEdits := range []int{0, 1, 3} {
+			for _, swap := range []bool{false, true} {
+				const m = 40
+				n := m + delta
+				x := make([]int, 0, n)
+				y := make([]int, 0, m)
+				x = append(x, 1001)
+				y = append(y, 2001)
+				for i := range m - pEdits - 2 {
+					v := 10 + rng.IntN(16)
+					x = append(x, v)
+					y = append(y, v)
+					if i%3 == 0 && len(x) < n-1 {
+						x = append(x, 3000+len(x))
+					}
+				}
+				for len(x) < n-1 {
+					x = append(x, 3000+len(x))
+				}
+				for len(y) < m-1 {
+					y = append(y, 4000+len(y))
+				}
+				x = append(x, 5001)
+				y = append(y, 6001)
+				if swap {
+					x, y = y, x
+				}
+				want := lcsLen(x, y)
+				wantEdits := len(x) + len(y) - 2*want
+				for _, opt := range []bool{true, false} {
+					s, b := initTestSolverInt(x, y, 7000)
+					s.solveTrimmed(b, opt)
+					got := countEdits(t, x, y, s.rx, s.ry)
+					rvecs.Release(&s.rx, &s.ry)
+					s.release()
+					if got != wantEdits {
+						t.Fatalf("delta=%d pEdits=%d swap=%v opt=%v: edits=%d, want %d",
+							delta, pEdits, swap, opt, got, wantEdits)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Construct a subsequence diff (> anchoringHeuristicMinInputLen) whose
+// repeated symbols (present on both sides) create anchor-separated active
+// blocks while P == 0 globally, in both N > M and M > N orientations.
+func TestDiffAnchorSubseqBypass(t *testing.T) {
+	var x, y []int
+	// Ensure symbols 0..9 appear in both x and y so they survive preprocessing
+	// as non-1-sided elements rather than being eliminated before solveInt.
+	for sym := range 10 {
+		x = append(x, sym)
+		y = append(y, sym)
+	}
+	for i := range 3000 {
+		if i%5 == 0 {
+			// Repeated symbol (not 1-sided) deleted from x.
+			x = append(x, i%10)
+			continue
+		}
+		v := 100 + i
+		x = append(x, v)
+		y = append(y, v)
+	}
+	wantEdits := len(x) - len(y)
+	for _, swap := range []bool{false, true} {
+		a, b := x, y
+		if swap {
+			a, b = b, a
+		}
+		for _, cfg := range []config.Config{
+			{Mode: config.ModeMinimal},
+			{Mode: config.ModeDefault},
+		} {
+			rx, ry := Diff(a, b, cfg)
+			got := countEdits(t, a, b, rx, ry)
+			rvecs.Release(&rx, &ry)
+			if got != wantEdits {
+				t.Fatalf("swap=%v cfg=%+v: edits=%d, want %d", swap, cfg, got, wantEdits)
+			}
+		}
 	}
 }

@@ -62,7 +62,7 @@ func TestSplitAtAnchors(t *testing.T) {
 			b.Y1 = b.Y0 + rng.IntN(len(y)-b.Y0+1)
 		}
 		smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-		active := splitAtAnchors(x, y, b, nanchors, counts)
+		active, _ := splitAtAnchors(x, y, b, nanchors, counts)
 
 		// Verify every active block is non-empty and ordered, every complement
 		// span is an exact match, and all LIS anchors are matched.
@@ -127,4 +127,87 @@ func longestAnchorSequence(x, y []int, smin, tmin int, counts []byte) int {
 		best = max(best, l[i])
 	}
 	return best
+}
+
+func TestAcceptAnchorSplit(t *testing.T) {
+	cases := []struct {
+		name    string
+		b       block.Block
+		active  []block.Block
+		matched int
+		want    bool
+	}{
+		{
+			name:    "zero_matched",
+			b:       block.Make(0, 0, 10000, 10000),
+			active:  []block.Block{block.Make(0, 0, 10000, 10000)},
+			matched: 0,
+			want:    false,
+		},
+		{
+			// Asymmetric block (10802x1500) with 4 matched elements inside the
+			// corridor (skewPenalty == 0) cutting DP area by ~4.9x (large_02).
+			name: "zero_skew_asymmetric_area_reduction",
+			b:    block.Make(0, 0, 10802, 1500),
+			active: []block.Block{
+				block.Make(0, 0, 2182, 1486),
+				block.Make(2186, 1490, 10802, 1500),
+			},
+			matched: 4,
+			want:    true,
+		},
+		{
+			// Sparse corner anchor connecting start of x to end of y: even with
+			// 60 matched elements (> totalDiag/64), skewPenalty == 3040 >> 60.
+			name: "skewed_corner_anchor_rejected",
+			b:    block.Make(0, 0, 2000, 1600),
+			active: []block.Block{
+				block.Make(0, 0, 10, 1530),
+				block.Make(70, 1590, 2000, 1600),
+			},
+			matched: 60,
+			want:    false,
+		},
+		{
+			// Zero-skew singleton near corner that barely reduces DP area.
+			name: "zero_skew_negligible_area_reduction",
+			b:    block.Make(0, 0, 10000, 10000),
+			active: []block.Block{
+				block.Make(0, 0, 10, 10),
+				block.Make(11, 11, 10000, 10000),
+			},
+			matched: 1,
+			want:    false,
+		},
+		{
+			// Dense anchor chain with mild skew (skewPenalty <= matched).
+			name: "dense_mild_skew_accepted",
+			b:    block.Make(0, 0, 6000, 6000),
+			active: []block.Block{
+				block.Make(0, 0, 2900, 2950),
+				block.Make(3100, 3150, 6000, 6000),
+			},
+			matched: 200,
+			want:    true,
+		},
+		{
+			// High-churn split with opposing deletion/insertion hunks:
+			// matched = 3862, skewPenalty = 7080 <= 2*matched.
+			name: "high_churn_opposing_hunks_accepted",
+			b:    block.Make(0, 0, 8907, 8913),
+			active: []block.Block{
+				block.Make(0, 0, 4000, 457),
+				block.Make(7862, 4319, 8907, 8913),
+			},
+			matched: 3862,
+			want:    true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := acceptAnchorSplit(tc.b, tc.active, tc.matched); got != tc.want {
+				t.Fatalf("acceptAnchorSplit = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }

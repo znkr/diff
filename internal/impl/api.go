@@ -15,7 +15,6 @@
 package impl
 
 import (
-	"fmt"
 	"hash/maphash"
 
 	"znkr.io/diff/internal/block"
@@ -64,7 +63,7 @@ func DiffLines(x, y *lines.Lines, active []block.Block, cfg config.Config) (rx, 
 // with many changes.
 func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
-	s := funcDiff[T]{x: x, y: y, eq: eq, optimal: cfg.Mode == config.ModeMinimal}
+	s := funcDiff[T]{x: x, y: y, eq: eq, cfg: cfg}
 
 	b := trimBoundsEq(x, y, block.Make(0, 0, len(x), len(y)), eq)
 	if cfg.Mode != config.ModeMinimal && b.X1-b.X0 >= blockmatch.MinInput && b.Y1-b.Y0 >= blockmatch.MinInput {
@@ -105,116 +104,4 @@ func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Config) (rx, ry r
 
 	s.solveBlock(rx, ry, b)
 	return rx, ry
-}
-
-// diffInt computes the diff of the preprocessed inputs in p in the mode given by
-// cfg and records the result in rx and ry.
-func diffInt(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
-	b := trimBounds(p.x0, p.y0, block.Make(0, 0, len(p.x0), len(p.y0)))
-	if markTrivialIndexed(rx, ry, p.xidx, p.yidx, b) {
-		return
-	}
-
-	totalDiag := b.Size()
-	var s solverInt
-	s.init(p.x0, p.y0, p.xidx, p.yidx, rx, ry, len(p.counts), totalDiag)
-
-	switch cfg.Mode {
-	case config.ModeMinimal:
-		s.solveTrimmed(b, true)
-
-	case config.ModeDefault:
-		// Heuristic (ANCHORING): If the input is too large and we have found
-		// anchors, use the anchoring heuristic. This provides a significant
-		// performance boost and provides more optimal results than the other
-		// heuristics.
-		if p.nanchors > 0 && totalDiag > anchoringHeuristicMinInputLen {
-			active := splitAtAnchors(p.x0, p.y0, b, p.nanchors, p.counts)
-			s.maxDiag = maxBlockDiag(active)
-			for _, a := range active {
-				s.solveTrimmed(a, false)
-			}
-			blockPool.Put(active)
-		} else {
-			s.solveTrimmed(b, false)
-		}
-
-	default:
-		s.release()
-		panic(fmt.Sprintf("unknown mode: %v", cfg.Mode))
-	}
-	s.release()
-}
-
-type sliceDiff[T comparable] struct {
-	x, y []T
-	cfg  config.Config
-}
-
-func (d sliceDiff[T]) solveBlock(rx, ry rvecs.Vec, b block.Block) {
-	if markTrivial(rx, ry, b) {
-		return
-	}
-	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
-		markSingle(rx, ry, b, func(s, t int) bool { return d.x[s] == d.y[t] })
-		return
-	}
-	p := preprocess(rx, ry, d.x, d.y, b)
-	diffInt(rx, ry, &p, d.cfg)
-	p.release()
-}
-
-type funcDiff[T any] struct {
-	x, y    []T
-	eq      func(a, b T) bool
-	optimal bool
-}
-
-func (d funcDiff[T]) solveBlock(rx, ry rvecs.Vec, b block.Block) {
-	var s solverFunc[T]
-	s.init(d.x, d.y, rx, ry)
-	s.solveTrimmed(b, d.optimal, d.eq)
-	s.release()
-}
-
-type hashDiff[T any] struct {
-	x, y []T
-	h    maphash.Hasher[T]
-	cfg  config.Config
-}
-
-func (d hashDiff[T]) solveBlock(rx, ry rvecs.Vec, b block.Block) {
-	if markTrivial(rx, ry, b) {
-		return
-	}
-	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
-		markSingle(rx, ry, b, func(s, t int) bool { return d.h.Equal(d.x[s], d.y[t]) })
-		return
-	}
-	p := preprocessHash(rx, ry, d.x, d.y, b, d.h)
-	diffInt(rx, ry, &p, d.cfg)
-	p.release()
-}
-
-type lineDiff struct {
-	x, y *lines.Lines
-	cfg  config.Config
-}
-
-func (d lineDiff) solveBlock(rx, ry rvecs.Vec, b block.Block) {
-	if markTrivial(rx, ry, b) {
-		return
-	}
-	xs, xb := d.x.ActiveOffsets(b.X0, b.X1)
-	ys, yb := d.y.ActiveOffsets(b.Y0, b.Y1)
-	if b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1 {
-		markSingle(rx, ry, b, func(s, t int) bool {
-			si, ti := s-b.X0, t-b.Y0
-			return xs[xb[si]:xb[si+1]] == ys[yb[ti]:yb[ti+1]]
-		})
-		return
-	}
-	p := preprocessLines(rx, ry, xs, ys, xb, yb, b)
-	diffInt(rx, ry, &p, d.cfg)
-	p.release()
 }
