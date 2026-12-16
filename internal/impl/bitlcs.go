@@ -75,14 +75,22 @@ func shouldBailMyers(d int, b block.Block, fwdMidS, bwdMidS int) bool {
 	if min(N, M) < bitLCSMinSide {
 		return false
 	}
-	// One-shot early probe at d == 64: extrapolate total d from center progress
-	// so high-churn blocks hand off before paying O(d^2) up to bitLCSMinCost.
-	if d == 64 {
+	// Early probes at d == 32 (small blocks only, to avoid false bailout on
+	// large low-D diffs) and d == 64: extrapolate total d from center progress
+	// so high-churn blocks hand off before paying O(d^2).
+	if (d == 32 && N <= 256) || d == 64 {
 		fp := max(0, fwdMidS-b.X0)
 		bp := max(0, b.X1-bwdMidS)
-		if cov := fp + bp; cov < N>>2 {
+		cov := fp + bp
+		minEst := bitLCSProjMinD
+		maxCov := N >> 2
+		if d == 32 {
+			minEst = 64
+			maxCov = N >> 1
+		}
+		if cov < maxCov {
 			estD := min(N+M, d*N/max(1, cov))
-			if estD >= bitLCSProjMinD && uint64(estD)*uint64(estD) >= uint64(N)*uint64(M)/bitLCSProjMyersFactor {
+			if estD >= minEst && uint64(estD)*uint64(estD) >= uint64(N)*uint64(M)/bitLCSProjMyersFactor {
 				return true
 			}
 		}
@@ -101,18 +109,22 @@ func shouldBailWu(q, delta int, b block.Block, fwdBandT, bwdBandT int) bool {
 	}
 	// Early probes at power-of-two iterations extrapolate total q from band
 	// progress (starting earlier when a wide band makes each pass expensive).
-	if q == 8 || q == 16 || ((q == 2 || q == 4) && delta >= 4096) {
+	if q == 8 || q == 16 || (q == 4 && delta >= 512) || (q == 2 && delta >= 4096) {
 		fp := max(0, fwdBandT-b.Y0)
 		bp := max(0, b.Y1-bwdBandT)
 		if cov := fp + bp; cov < M>>2 {
 			estQ := min(M, q*M/max(1, cov))
-			if estQ >= bitLCSProjMinQ && uint64(estQ)*uint64(delta+estQ) >= uint64(N)*uint64(M)/bitLCSProjFactor {
+			estWork := uint64(estQ) * uint64(delta+estQ)
+			if (estQ >= bitLCSProjMinQ || estWork >= uint64(bitLCSProjMinQ)*uint64(bitLCSProjMinQ)*2) &&
+				estWork >= uint64(N)*uint64(M)/bitLCSProjFactor {
 				return true
 			}
 		}
 	}
 	// Unconditional safety net once actual frontier work crosses Bit-LCS cost.
-	return q >= bitLCSMinP && (q&15) == 0 && uint64(q)*uint64(delta+q) >= uint64(N)*uint64(M)/bitLCSWorkFactor
+	work := uint64(q) * uint64(delta+q)
+	return (q >= bitLCSMinP || work >= uint64(bitLCSMinP)*uint64(bitLCSMinP)*8) &&
+		(q&15) == 0 && work >= uint64(N)*uint64(M)/bitLCSWorkFactor
 }
 
 // bitLCSAnchorBound returns a lower bound on LCS(x, y) computed from the common

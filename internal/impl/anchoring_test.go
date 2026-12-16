@@ -62,7 +62,7 @@ func TestSplitAtAnchors(t *testing.T) {
 			b.Y1 = b.Y0 + rng.IntN(len(y)-b.Y0+1)
 		}
 		smin, smax, tmin, tmax := b.X0, b.X1, b.Y0, b.Y1
-		active := splitAtAnchors(b, nanchors, counts, x, y)
+		active, _ := splitAtAnchors(b, nanchors, counts, x, y)
 
 		// Verify every active block is non-empty and ordered, every complement
 		// span is an exact match, and all LIS anchors are matched.
@@ -127,4 +127,40 @@ func longestAnchorSequence(x, y []int, smin, tmin int, counts []byte) int {
 		best = max(best, l[i])
 	}
 	return best
+}
+
+func TestSzymanskiLISMovedBlocks(t *testing.T) {
+	// Contiguous moved blocks exercise szymanskiLIS's consecutive-run fast path.
+	var vals []int
+	for _, start := range []int{200, 300, 0, 100, 400, 50} {
+		for i := range 40 {
+			vals = append(vals, start+i)
+		}
+	}
+	tScratch := make([]int, len(vals))
+	lScratch := make([]int, len(vals))
+	got := szymanskiLIS(vals, tScratch, lScratch)
+
+	// Verify strictly increasing and optimal length via O(n^2) DP.
+	for i := 1; i < len(got); i++ {
+		if got[i] <= got[i-1] || vals[got[i]] <= vals[got[i-1]] {
+			t.Fatalf("non-increasing LIS at %d: idx=(%d,%d) val=(%d,%d)", i, got[i-1], got[i], vals[got[i-1]], vals[got[i]])
+		}
+	}
+	dp := make([]int, len(vals))
+	wantLen := 0
+	for i := range vals {
+		dp[i] = 1
+		for j := range i {
+			if vals[j] < vals[i] && dp[j]+1 > dp[i] {
+				dp[i] = dp[j] + 1
+			}
+		}
+		if dp[i] > wantLen {
+			wantLen = dp[i]
+		}
+	}
+	if len(got) != wantLen {
+		t.Fatalf("szymanskiLIS len = %d, want %d", len(got), wantLen)
+	}
 }

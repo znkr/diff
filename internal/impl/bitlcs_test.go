@@ -40,6 +40,27 @@ func TestBitLCSBailout(t *testing.T) {
 				want: false,
 			},
 			{
+				name:    "d32_small_high_churn_bails",
+				d:       32,
+				b:       block.Make(0, 0, 100, 100),
+				fwdMidS: 20, bwdMidS: 80, // cov = 40 < 50 (N/2), estD = 80 >= 64
+				want: true,
+			},
+			{
+				name:    "d32_small_high_coverage_no_bail",
+				d:       32,
+				b:       block.Make(0, 0, 100, 100),
+				fwdMidS: 30, bwdMidS: 70, // cov = 60 >= 50 (N/2)
+				want: false,
+			},
+			{
+				name:    "d32_large_low_d_no_bail",
+				d:       32,
+				b:       block.Make(0, 0, 100_000, 100_000),
+				fwdMidS: 32, bwdMidS: 99_968, // cov = 64; must not bail at d=32 on large N
+				want: false,
+			},
+			{
 				name:    "d64_high_coverage_no_bail",
 				d:       64,
 				b:       block.Make(0, 0, 2000, 2000),
@@ -128,6 +149,22 @@ func TestBitLCSBailout(t *testing.T) {
 				want: true,
 			},
 			{
+				name:     "q4_narrow_delta_no_bail",
+				q:        4,
+				delta:    511,
+				b:        block.Make(0, 0, 695, 184),
+				fwdBandT: 10, bwdBandT: 174,
+				want: false,
+			},
+			{
+				name:     "q4_wide_delta_bails",
+				q:        4,
+				delta:    750,
+				b:        block.Make(0, 0, 934, 184),
+				fwdBandT: 10, bwdBandT: 174, // cov = 20 < 46, estQ = 36, estWork = 28296 >= 8192
+				want: true,
+			},
+			{
 				name:     "q8_high_coverage_no_bail",
 				q:        8,
 				delta:    200,
@@ -141,6 +178,22 @@ func TestBitLCSBailout(t *testing.T) {
 				delta:    200,
 				b:        block.Make(0, 0, 1200, 1000),
 				fwdBandT: 50, bwdBandT: 950, // cov = 100 < 250, estQ = 80
+				want: true,
+			},
+			{
+				name:     "q16_moderate_delta_no_bail",
+				q:        16,
+				delta:    200,
+				b:        block.Make(0, 0, 1200, 1000),
+				fwdBandT: 500, bwdBandT: 500, // 16*216 = 3456 < 8192
+				want: false,
+			},
+			{
+				name:     "q16_wide_delta_safety_net_bails",
+				q:        16,
+				delta:    750,
+				b:        block.Make(0, 0, 934, 184),
+				fwdBandT: 50, bwdBandT: 134, // cov = 100 >= 46, 16*766 = 12256 >= 8192
 				want: true,
 			},
 			{

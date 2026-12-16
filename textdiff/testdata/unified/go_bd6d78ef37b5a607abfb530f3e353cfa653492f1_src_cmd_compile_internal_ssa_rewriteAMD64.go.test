@@ -109133,7 +109133,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(val)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVWstore [off] {sym} (ADDQ idx ptr) val mem)
 -	// cond: ptr.Op != OpSB
 -	// result: (MOVWstoreidx1 [off] {sym} ptr idx val mem)
@@ -109159,8 +109160,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(val)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
 -	return false
 -}
 -func rewriteValueAMD64_OpAMD64MOVWstore_10(v *Value) bool {
@@ -115875,27 +115875,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		r1 := v.Args[0]
 -		if r1.Op != OpAMD64ROLWconst || r1.AuxInt != 8 {
 -			break
--		}
--		x1 := r1.Args[0]
--		if x1.Op != OpAMD64MOVWloadidx1 {
--			break
--		}
--		i1 := x1.AuxInt
--		s := x1.Aux
--		mem := x1.Args[2]
--		p := x1.Args[0]
--		idx := x1.Args[1]
--		sh := v.Args[1]
--		if sh.Op != OpAMD64SHLLconst || sh.AuxInt != 16 {
--			break
--		}
--		r0 := sh.Args[0]
--		if r0.Op != OpAMD64ROLWconst || r0.AuxInt != 8 {
--			break
--		}
--		x0 := r0.Args[0]
--		if x0.Op != OpAMD64MOVWloadidx1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			r1 := v.Args[_i0]
 +			if r1.Op != OpAMD64ROLWconst || r1.AuxInt != 8 {
@@ -115947,6 +115926,27 @@ func rewriteBlockAMD64(b *Block) bool {
 +				}
 +			}
  		}
+-		x1 := r1.Args[0]
+-		if x1.Op != OpAMD64MOVWloadidx1 {
+-			break
+-		}
+-		i1 := x1.AuxInt
+-		s := x1.Aux
+-		mem := x1.Args[2]
+-		p := x1.Args[0]
+-		idx := x1.Args[1]
+-		sh := v.Args[1]
+-		if sh.Op != OpAMD64SHLLconst || sh.AuxInt != 16 {
+-			break
+-		}
+-		r0 := sh.Args[0]
+-		if r0.Op != OpAMD64ROLWconst || r0.AuxInt != 8 {
+-			break
+-		}
+-		x0 := r0.Args[0]
+-		if x0.Op != OpAMD64MOVWloadidx1 {
+-			break
+-		}
 -		i0 := x0.AuxInt
 -		if x0.Aux != s {
 -			break
@@ -138140,7 +138140,8 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(val)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
 -	// match: (MOVWstore [off] {sym} (ADDQ idx ptr) val mem)
 -	// cond: ptr.Op != OpSB
 -	// result: (MOVWstoreidx1 [off] {sym} ptr idx val mem)
@@ -138166,8 +138167,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(val)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
 -	return false
 -}
 -func rewriteValueAMD64_OpAMD64MOVWstore_10(v *Value) bool {
@@ -144883,27 +144883,6 @@ func rewriteBlockAMD64(b *Block) bool {
 -		r1 := v.Args[0]
 -		if r1.Op != OpAMD64ROLWconst || r1.AuxInt != 8 {
 -			break
--		}
--		x1 := r1.Args[0]
--		if x1.Op != OpAMD64MOVWloadidx1 {
--			break
--		}
--		i1 := x1.AuxInt
--		s := x1.Aux
--		mem := x1.Args[2]
--		p := x1.Args[0]
--		idx := x1.Args[1]
--		sh := v.Args[1]
--		if sh.Op != OpAMD64SHLLconst || sh.AuxInt != 16 {
--			break
--		}
--		r0 := sh.Args[0]
--		if r0.Op != OpAMD64ROLWconst || r0.AuxInt != 8 {
--			break
--		}
--		x0 := r0.Args[0]
--		if x0.Op != OpAMD64MOVWloadidx1 {
--			break
 +		for _i0 := 0; _i0 <= 1; _i0++ {
 +			r1 := v.Args[_i0]
 +			if r1.Op != OpAMD64ROLWconst || r1.AuxInt != 8 {
@@ -144955,6 +144934,27 @@ func rewriteBlockAMD64(b *Block) bool {
 +				}
 +			}
  		}
+-		x1 := r1.Args[0]
+-		if x1.Op != OpAMD64MOVWloadidx1 {
+-			break
+-		}
+-		i1 := x1.AuxInt
+-		s := x1.Aux
+-		mem := x1.Args[2]
+-		p := x1.Args[0]
+-		idx := x1.Args[1]
+-		sh := v.Args[1]
+-		if sh.Op != OpAMD64SHLLconst || sh.AuxInt != 16 {
+-			break
+-		}
+-		r0 := sh.Args[0]
+-		if r0.Op != OpAMD64ROLWconst || r0.AuxInt != 8 {
+-			break
+-		}
+-		x0 := r0.Args[0]
+-		if x0.Op != OpAMD64MOVWloadidx1 {
+-			break
+-		}
 -		i0 := x0.AuxInt
 -		if x0.Aux != s {
 -			break

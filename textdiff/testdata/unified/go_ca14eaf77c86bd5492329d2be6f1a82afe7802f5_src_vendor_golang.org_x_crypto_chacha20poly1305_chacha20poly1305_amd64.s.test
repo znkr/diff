@@ -14710,13 +14710,6 @@ sealAVX2Tail512LoopB:
 -	MOVO ·chacha20Constants<>(SB), A2; MOVO state1Store, B2; MOVO state2Store, C2; MOVO ctr3Store, D2; PADDL ·sseIncMask<>(SB), D2; MOVO D2, ctr0Store
 -	MOVO A2, A1; MOVO B2, B1; MOVO C2, C1; MOVO D2, D1; PADDL ·sseIncMask<>(SB), D1; MOVO D1, ctr1Store
 -	MOVO A1, A0; MOVO B1, B0; MOVO C1, C0; MOVO D1, D0; PADDL ·sseIncMask<>(SB), D0; MOVO D0, ctr2Store
--
--	MOVQ    inl, itr1
--	MOVQ    $160, itr2
--	CMPQ    itr1, $160
--	CMOVQGT itr2, itr1
--	ANDQ    $-16, itr1
--	XORQ    itr2, itr2
 +	MOVO    ·chacha20Constants<>+0(SB), X2
 +	MOVO    32(BP), X5
 +	MOVO    48(BP), X8
@@ -14742,6 +14735,13 @@ sealAVX2Tail512LoopB:
 +	ANDQ    $-16, CX
 +	XORQ    R9, R9
  
+-	MOVQ    inl, itr1
+-	MOVQ    $160, itr2
+-	CMPQ    itr1, $160
+-	CMOVQGT itr2, itr1
+-	ANDQ    $-16, itr1
+-	XORQ    itr2, itr2
+-
  openSSLTail192LoopA:
 -	// Perform ChaCha rounds, while hashing the remaining input
 -	polyAdd(0(inp)(itr2*1))
@@ -14794,20 +14794,6 @@ sealAVX2Tail512LoopB:
 -	shiftB0Left; shiftC0Left; shiftD0Left
 -	shiftB1Left; shiftC1Left; shiftD1Left
 -	shiftB2Left; shiftC2Left; shiftD2Left
--
--	chachaQR(A0, B0, C0, D0, T0); chachaQR(A1, B1, C1, D1, T0); chachaQR(A2, B2, C2, D2, T0)
--	shiftB0Right; shiftC0Right; shiftD0Right
--	shiftB1Right; shiftC1Right; shiftD1Right
--	shiftB2Right; shiftC2Right; shiftD2Right
--
--	CMPQ itr2, itr1
--	JB   openSSLTail192LoopA
--
--	CMPQ itr2, $160
--	JNE  openSSLTail192LoopB
--
--	CMPQ inl, $176
--	JB   openSSLTail192Store
 +	ADDQ  $0x10, R9
 +	PADDD X3, X0
 +	PXOR  X0, X9
@@ -15124,6 +15110,20 @@ sealAVX2Tail512LoopB:
 +	ADCQ  R8, R11
 +	ADCQ  $0x00, R12
  
+-	chachaQR(A0, B0, C0, D0, T0); chachaQR(A1, B1, C1, D1, T0); chachaQR(A2, B2, C2, D2, T0)
+-	shiftB0Right; shiftC0Right; shiftD0Right
+-	shiftB1Right; shiftC1Right; shiftD1Right
+-	shiftB2Right; shiftC2Right; shiftD2Right
+-
+-	CMPQ itr2, itr1
+-	JB   openSSLTail192LoopA
+-
+-	CMPQ itr2, $160
+-	JNE  openSSLTail192LoopB
+-
+-	CMPQ inl, $176
+-	JB   openSSLTail192Store
+-
 -	polyAdd(160(inp))
 -	polyMul
 -
@@ -15816,11 +15816,6 @@ sealAVX2Tail512LoopB:
 -	VPALIGNR $12, BB0, BB0, BB0; VPALIGNR $8, CC0, CC0, CC0; VPALIGNR $4, DD0, DD0, DD0
 -	DECQ     itr2
 -	JNE      openAVX2PreparePolyKey
--
--	VPADDD ·chacha20Constants<>(SB), AA0, AA0
--	VPADDD state1StoreAVX2, BB0, BB0
--	VPADDD state2StoreAVX2, CC0, CC0
--	VPADDD ctr3StoreAVX2, DD0, DD0
 +	VPADDD     Y14, Y0, Y0
 +	VPXOR      Y0, Y4, Y4
 +	VPSHUFB    ·rol16<>+0(SB), Y4, Y4
@@ -15867,6 +15862,11 @@ sealAVX2Tail512LoopB:
 +	VPADDD     192(BP), Y4, Y4
 +	VPERM2I128 $0x02, Y0, Y14, Y3
  
+-	VPADDD ·chacha20Constants<>(SB), AA0, AA0
+-	VPADDD state1StoreAVX2, BB0, BB0
+-	VPADDD state2StoreAVX2, CC0, CC0
+-	VPADDD ctr3StoreAVX2, DD0, DD0
+-
 -	VPERM2I128 $0x02, AA0, BB0, TT0
 -
  	// Clamp and store poly key
@@ -16318,12 +16318,6 @@ sealAVX2Tail512LoopB:
 +	VPALIGNR $0x04, Y3, Y3, Y3
 +	CMPQ     CX, $0x000001e0
  	JNE      openAVX2InternalLoop
--
--	VPADDD  ·chacha20Constants<>(SB), AA0, AA0; VPADDD ·chacha20Constants<>(SB), AA1, AA1; VPADDD ·chacha20Constants<>(SB), AA2, AA2; VPADDD ·chacha20Constants<>(SB), AA3, AA3
--	VPADDD  state1StoreAVX2, BB0, BB0; VPADDD state1StoreAVX2, BB1, BB1; VPADDD state1StoreAVX2, BB2, BB2; VPADDD state1StoreAVX2, BB3, BB3
--	VPADDD  state2StoreAVX2, CC0, CC0; VPADDD state2StoreAVX2, CC1, CC1; VPADDD state2StoreAVX2, CC2, CC2; VPADDD state2StoreAVX2, CC3, CC3
--	VPADDD  ctr0StoreAVX2, DD0, DD0; VPADDD ctr1StoreAVX2, DD1, DD1; VPADDD ctr2StoreAVX2, DD2, DD2; VPADDD ctr3StoreAVX2, DD3, DD3
--	VMOVDQA CC3, tmpStoreAVX2
 +	VPADDD   ·chacha20Constants<>+0(SB), Y0, Y0
 +	VPADDD   ·chacha20Constants<>+0(SB), Y5, Y5
 +	VPADDD   ·chacha20Constants<>+0(SB), Y6, Y6
@@ -16342,6 +16336,12 @@ sealAVX2Tail512LoopB:
 +	VPADDD   192(BP), Y3, Y3
 +	VMOVDQA  Y15, 224(BP)
  
+-	VPADDD  ·chacha20Constants<>(SB), AA0, AA0; VPADDD ·chacha20Constants<>(SB), AA1, AA1; VPADDD ·chacha20Constants<>(SB), AA2, AA2; VPADDD ·chacha20Constants<>(SB), AA3, AA3
+-	VPADDD  state1StoreAVX2, BB0, BB0; VPADDD state1StoreAVX2, BB1, BB1; VPADDD state1StoreAVX2, BB2, BB2; VPADDD state1StoreAVX2, BB3, BB3
+-	VPADDD  state2StoreAVX2, CC0, CC0; VPADDD state2StoreAVX2, CC1, CC1; VPADDD state2StoreAVX2, CC2, CC2; VPADDD state2StoreAVX2, CC3, CC3
+-	VPADDD  ctr0StoreAVX2, DD0, DD0; VPADDD ctr1StoreAVX2, DD1, DD1; VPADDD ctr2StoreAVX2, DD2, DD2; VPADDD ctr3StoreAVX2, DD3, DD3
+-	VMOVDQA CC3, tmpStoreAVX2
+-
  	// We only hashed 480 of the 512 bytes available - hash the remaining 32 here
 -	polyAdd(480(inp))
 -	polyMulAVX2
@@ -16773,10 +16773,10 @@ sealAVX2Tail512LoopB:
 +	CMPQ    BX, $0x10
 +	VMOVDQA X0, X1
  	JB      openAVX2ShortDone
--
--	SUBQ $16, inl
 +	SUBQ    $0x10, BX
  
+-	SUBQ $16, inl
+-
  	// Load for hashing
 -	polyAdd(0*8(inp))
 -	polyMulAVX2
@@ -17047,12 +17047,6 @@ sealAVX2Tail512LoopB:
 -	VMOVDQA ctr3StoreAVX2, DD1
 -	VPADDD  ·avx2IncMask<>(SB), DD1, DD1
 -	VMOVDQA DD1, DD0
--
--	XORQ  itr2, itr2
--	MOVQ  inl, itr1
--	ANDQ  $-16, itr1
--	TESTQ itr1, itr1
--	JE    openAVX2Tail128LoopB
 +	VMOVDQA ·chacha20Constants<>+0(SB), Y5
 +	VMOVDQA 32(BP), Y9
 +	VMOVDQA 64(BP), Y13
@@ -17065,6 +17059,12 @@ sealAVX2Tail512LoopB:
 +	TESTQ   CX, CX
 +	JE      openAVX2Tail128LoopB
  
+-	XORQ  itr2, itr2
+-	MOVQ  inl, itr1
+-	ANDQ  $-16, itr1
+-	TESTQ itr1, itr1
+-	JE    openAVX2Tail128LoopB
+-
  openAVX2Tail128LoopA:
 -	// Perform ChaCha rounds, while hashing the remaining input
 -	polyAdd(0(inp)(itr2*1))
@@ -17402,9 +17402,6 @@ sealAVX2Tail512LoopB:
 +	VPALIGNR $0x04, Y1, Y1, Y1
 +	CMPQ     R9, CX
  	JB       openAVX2Tail256LoopA
--
--	CMPQ itr2, $10
--	JNE  openAVX2Tail256LoopB
 +	CMPQ     R9, $0x0a
 +	JNE      openAVX2Tail256LoopB
 +	MOVQ     BX, R9
@@ -17412,6 +17409,9 @@ sealAVX2Tail512LoopB:
 +	MOVQ     BX, CX
 +	MOVQ     224(BP), BX
  
+-	CMPQ itr2, $10
+-	JNE  openAVX2Tail256LoopB
+-
 -	MOVQ inl, itr2
 -	SUBQ inp, inl
 -	MOVQ inl, itr1

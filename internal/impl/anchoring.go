@@ -46,8 +46,6 @@
 package impl
 
 import (
-	"slices"
-
 	"znkr.io/diff/internal/block"
 	"znkr.io/diff/internal/pool"
 )
@@ -64,18 +62,18 @@ var blockPool pool.Slice[block.Block]
 // Szymanski, “A Special Case of the Maximal Common Subsequence Problem,”
 // Princeton TR #170 (January 1975), available at
 // https://research.swtch.com/tgs170.pdf.
-func splitAtAnchors(b block.Block, nanchors int, counts []byte, x, y []int) []block.Block {
+func splitAtAnchors(b block.Block, nanchors int, counts []byte, x, y []int) ([]block.Block, int) {
 	for b.X1 > b.X0 && b.Y1 > b.Y0 && x[b.X1-1] == y[b.Y1-1] {
 		b.X1--
 		b.Y1--
 	}
 	if b.X0 == b.X1 && b.Y0 == b.Y1 {
-		return blockPool.GetUncleared(1)[:0]
+		return blockPool.GetUncleared(1)[:0], 0
 	}
 	if nanchors == 0 || b.X0 == b.X1 || b.Y0 == b.Y1 {
 		out := blockPool.GetUncleared(1)
 		out[0] = b
-		return out
+		return out, 0
 	}
 
 	scratch := pool.Ints.GetUncleared(4*nanchors + len(counts))
@@ -104,9 +102,14 @@ func splitAtAnchors(b block.Block, nanchors int, counts []byte, x, y []int) []bl
 			}
 		}
 	}
+	if len(px) == 0 {
+		out := blockPool.GetUncleared(1)
+		out[0] = b
+		return out, 0
+	}
 
-	matched, _ := expandAnchors(x, y, b, px, py, py, tScratch, lScratch)
-	return block.Invert(b, matched)
+	matched, total := expandAnchors(x, y, b, px, py, py, tScratch, lScratch)
+	return block.Invert(b, matched), total
 }
 
 // expandAnchors selects a longest non-crossing chain of anchors (px[i], py[i])
@@ -142,13 +145,30 @@ func expandAnchors(x, y []int, b block.Block, px, py, lisVals, tScratch, lScratc
 // returning the selected indices of vals in increasing order stored in tScratch[:k].
 func szymanskiLIS(vals, tScratch, lScratch []int) []int {
 	t := tScratch[:0]
+	lastK := 0
 	for i, v := range vals {
 		if len(t) == 0 || v > t[len(t)-1] {
+			lastK = len(t)
 			t = append(t, v)
 			lScratch[i] = len(t)
 		} else {
-			k, _ := slices.BinarySearch(t, v)
+			var k int
+			if lastK+1 < len(t) && v > t[lastK] && v <= t[lastK+1] {
+				k = lastK + 1
+			} else {
+				lo, hi := 0, len(t)
+				for lo < hi {
+					mid := int(uint(lo+hi) >> 1)
+					if t[mid] < v {
+						lo = mid + 1
+					} else {
+						hi = mid
+					}
+				}
+				k = lo
+			}
 			t[k] = v
+			lastK = k
 			lScratch[i] = k + 1
 		}
 	}
