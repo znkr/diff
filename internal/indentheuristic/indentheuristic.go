@@ -101,8 +101,12 @@ const indentWeight = 60
 
 // Apply applies the indent heuristics to rx and ry.
 func Apply(x, y *lines.Lines, rx, ry rvecs.Vec) {
-	apply0(x, y, rx, ry) // for deletions
-	apply0(y, x, ry, rx) // for insertions
+	if rx.NextSet(0) < rx.Len() {
+		apply0(x, y, rx, ry) // for deletions
+	}
+	if ry.NextSet(0) < ry.Len() {
+		apply0(y, x, ry, rx) // for insertions
+	}
 }
 
 // apply0 applies the indentation heuristics to r.
@@ -211,8 +215,8 @@ type scanner struct {
 	r     rvecs.Vec
 }
 
-func newScanner(lines *lines.Lines, r rvecs.Vec) *scanner {
-	return &scanner{
+func newScanner(lines *lines.Lines, r rvecs.Vec) scanner {
+	return scanner{
 		start: -1,
 		end:   -1,
 		lines: lines,
@@ -309,15 +313,19 @@ func measureShift(lines *lines.Lines, shift int) measure {
 	}
 
 	m.postIndent = -1
-	for i := shift + 1; i < lines.Len(); i++ {
-		m.postIndent = getIndent(lines.Line(i))
-		if m.postIndent != -1 {
-			break
-		}
-		m.postBlank++
-		if m.postBlank == maxBlanks {
-			m.postIndent = 0
-			break
+	// shiftScore.add only consults postBlank/postIndent when m.indent == -1
+	// (blank/EOF line) or when 0 <= m.indent < m.preIndent (outdent/dedent).
+	if m.indent == -1 || (m.preIndent != -1 && m.indent < m.preIndent) {
+		for i := shift + 1; i < lines.Len(); i++ {
+			m.postIndent = getIndent(lines.Line(i))
+			if m.postIndent != -1 {
+				break
+			}
+			m.postBlank++
+			if m.postBlank == maxBlanks {
+				m.postIndent = 0
+				break
+			}
 		}
 	}
 	return m
