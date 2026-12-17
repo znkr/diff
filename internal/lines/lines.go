@@ -139,15 +139,6 @@ func (l *Lines) Line(i int) mem.UnsafeString {
 	return l.s[l.b[i]:l.b[i+1]]
 }
 
-// Span returns the offsets of the first byte of line i and of the byte after it
-// in the input.
-func (l *Lines) Span(i int) (start, end int) {
-	if l.lazy {
-		l.ensureLine(i)
-	}
-	return l.b[i], l.b[i+1]
-}
-
 // Size returns the number of bytes in lines [i, j).
 func (l *Lines) Size(i, j int) int {
 	if i == j {
