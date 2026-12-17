@@ -141,15 +141,6 @@ func (l *Lines) Line(i int) mem.UnsafeString {
 	return l.s[l.b[i]:l.b[i+1]]
 }
 
-// Span returns the offsets of the first byte of line i and of the byte after it
-// in the input.
-func (l *Lines) Span(i int) (start, end int) {
-	if i < l.lo || i >= l.hi {
-		l.ensureLine(i)
-	}
-	return l.b[i], l.b[i+1]
-}
-
 // Size returns the number of bytes in lines [i, j).
 func (l *Lines) Size(i, j int) int {
 	if i == j {
@@ -170,9 +161,6 @@ func (l *Lines) Size(i, j int) int {
 // Offsets returns the underlying input string and byte boundary offsets
 // offs[0 : hi-lo+1] for lines [lo, hi) (or nil if lo == hi). Line lo+k is
 // src[offs[k]:offs[k+1]] for 0 <= k < hi-lo.
-//
-// Concurrent calls to Offsets on ranges within active blocks returned by
-// [AppendSplit] do not mutate l and are safe without synchronization.
 func (l *Lines) Offsets(lo, hi int) (src mem.UnsafeString, offs []int) {
 	if lo == hi {
 		if uint(lo) > uint(l.Len()) {
@@ -185,6 +173,28 @@ func (l *Lines) Offsets(lo, hi int) (src mem.UnsafeString, offs []int) {
 	}
 	if lo < l.lo || hi > l.hi {
 		l.ensureRange(lo, hi)
+	}
+	return l.s, l.b[lo : hi+1]
+}
+
+// ActiveOffsets is [Lines.Offsets] for a range [lo, hi) whose line boundaries
+// are already materialized (such as an active block returned by [AppendSplit]).
+// It never mutates l and is safe for concurrent calls without synchronization.
+// It panics if any boundary in [lo, hi] is not materialized.
+func (l *Lines) ActiveOffsets(lo, hi int) (src mem.UnsafeString, offs []int) {
+	if lo == hi {
+		if uint(lo) > uint(l.Len()) {
+			panic("lines: line index out of range")
+		}
+		return l.s, nil
+	}
+	if lo < 0 || lo > hi || hi > l.Len() {
+		panic("lines: line index out of range")
+	}
+	if lo < l.lo || hi > l.hi {
+		if l.valid.Len() == 0 || !l.valid.AllSet(lo, hi+1) {
+			panic("lines: active range not materialized")
+		}
 	}
 	return l.s, l.b[lo : hi+1]
 }

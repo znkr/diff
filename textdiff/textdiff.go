@@ -105,24 +105,11 @@ func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
 
 	eout := make([]Edit[T], nedits)
 	hout := make([]Hunk[T], len(hs))
+	xin, yin := d.xin, d.yin
 	ei := 0
 	for hi, hunk := range hs {
 		eStart := ei
-		for c := rvecs.NewCursor(hunk.Block); c.Step(rx, ry); {
-			for s := c.S0; s < c.S1; s++ {
-				eout[ei] = Edit[T]{Op: diff.Delete, Line: d.xLine(s), LineNoX: s, LineNoY: -1}
-				ei++
-			}
-			for t := c.T0; t < c.T1; t++ {
-				eout[ei] = Edit[T]{Op: diff.Insert, Line: d.yLine(t), LineNoX: -1, LineNoY: t}
-				ei++
-			}
-			for k := range c.MK {
-				s, t := c.MS+k, c.MT+k
-				eout[ei] = Edit[T]{Op: diff.Match, Line: d.xLine(s), LineNoX: s, LineNoY: t}
-				ei++
-			}
-		}
+		ei = fillLineEdits(eout, ei, rx, ry, xin, yin, &d.x, &d.y, hunk.Block)
 		hout[hi] = Hunk[T]{
 			LineNoX:    hunk.X0,
 			EndLineNoX: hunk.X1,
@@ -158,31 +145,50 @@ func edits[T string | []byte](d *lineDiff[T]) []Edit[T] {
 	if nedits == 0 {
 		return nil
 	}
+
 	n, m := rx.Len()-1, ry.Len()-1
 	eout := make([]Edit[T], nedits)
-	ei := 0
-	for c := rvecs.NewCursor(block.Make(0, 0, n, m)); c.Step(rx, ry); {
-		for s := c.S0; s < c.S1; s++ {
-			eout[ei] = Edit[T]{Op: diff.Delete, Line: d.xLine(s), LineNoX: s, LineNoY: -1}
-			ei++
-		}
-		for t := c.T0; t < c.T1; t++ {
-			eout[ei] = Edit[T]{Op: diff.Insert, Line: d.yLine(t), LineNoX: -1, LineNoY: t}
-			ei++
-		}
-		for k := range c.MK {
-			s, t := c.MS+k, c.MT+k
-			eout[ei] = Edit[T]{Op: diff.Match, Line: d.xLine(s), LineNoX: s, LineNoY: t}
-			ei++
-		}
-	}
+	fillLineEdits(eout, 0, rx, ry, d.xin, d.yin, &d.x, &d.y, block.Make(0, 0, n, m))
 	return eout
 }
 
+func fillLineEdits[T string | []byte](eout []Edit[T], ei int, rx, ry rvecs.Vec, xin, yin T, xl, yl *lines.Lines, b block.Block) int {
+	start := ei
+	for c := rvecs.NewCursor(b); c.Step(rx, ry); {
+		if c.S0 < c.S1 {
+			_, offs := xl.Offsets(c.S0, c.S1)
+			for k := range c.S1 - c.S0 {
+				eout[ei] = Edit[T]{Op: diff.Delete, Line: xin[offs[k]:offs[k+1]], LineNoX: c.S0 + k, LineNoY: -1}
+				ei++
+			}
+		}
+		if c.T0 < c.T1 {
+			_, offs := yl.Offsets(c.T0, c.T1)
+			for k := range c.T1 - c.T0 {
+				eout[ei] = Edit[T]{Op: diff.Insert, Line: yin[offs[k]:offs[k+1]], LineNoX: -1, LineNoY: c.T0 + k}
+				ei++
+			}
+		}
+		if c.MK > 0 {
+			_, offs := xl.Offsets(c.MS, c.MS+c.MK)
+			for k := range c.MK {
+				eout[ei] = Edit[T]{Op: diff.Match, Line: xin[offs[k]:offs[k+1]], LineNoX: c.MS + k, LineNoY: c.MT + k}
+				ei++
+			}
+		}
+	}
+	if bs, ok := any(eout[start:ei]).([]Edit[[]byte]); ok {
+		for i := range bs {
+			bs[i].Line = slices.Clip(bs[i].Line)
+		}
+	}
+	return ei
+}
+
 const (
-	prefixMatch  = " "
-	prefixDelete = "-"
-	prefixInsert = "+"
+	prefixMatch  = ' '
+	prefixDelete = '-'
+	prefixInsert = '+'
 )
 
 const missingNewline = "\n\\ No newline at end of file\n"
@@ -224,7 +230,8 @@ func AppendUnified[T string | []byte](dst []byte, x, y T, opts ...Option) []byte
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func WriteUnified[T string | []byte](w io.Writer, x, y T, opts ...Option) error {
-	out, err := formatUnified(pool.Bytes.GetUncleared(0), w, x, y, opts)
+	buf := pool.Bytes.GetUncleared(flushSize)
+	out, err := formatUnified(buf[:0], w, x, y, opts)
 	if err == nil && len(out) > 0 {
 		_, err = w.Write(out)
 	}
@@ -292,13 +299,18 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 				n += len(colors.Match) + len(colors.Reset) + c.MK + xlines.Size(c.MS, c.MS+c.MK)
 			}
 		}
+		if n >= flushAt {
+			break
+		}
 	}
-	last := hs[len(hs)-1]
-	if xMissingNewline && last.X1 == xlines.Len() {
-		n += len(missingNewline)
-	}
-	if yMissingNewline && last.Y1 == ylines.Len() {
-		n += len(missingNewline)
+	if n < flushAt {
+		last := hs[len(hs)-1]
+		if xMissingNewline && last.X1 == xlines.Len() {
+			n += len(missingNewline)
+		}
+		if yMissingNewline && last.Y1 == ylines.Len() {
+			n += len(missingNewline)
+		}
 	}
 
 	// Format output.
@@ -307,6 +319,27 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 		b = appendFileHeader(b, "--- ", lx, colors)
 		b = appendFileHeader(b, "+++ ", ly, colors)
 	}
+	appendRun := func(b []byte, prefix byte, l *lines.Lines, s, e int, color string, missingNL bool) ([]byte, error) {
+		b = append(b, color...)
+		src, offs := l.Offsets(s, e)
+		start := offs[0]
+		for _, next := range offs[1:] {
+			b = append(b, prefix)
+			b = append(b, src[start:next]...)
+			start = next
+			if len(b) >= flushAt {
+				var err error
+				if b, err = flush(w, b); err != nil {
+					return b, err
+				}
+			}
+		}
+		if missingNL && e == l.Len() {
+			b = append(b, missingNewline...)
+		}
+		return append(b, colors.Reset...), nil
+	}
+	var err error
 	for _, h := range hs {
 		b = append(b, colors.HunkHeader...)
 		b = append(b, "@@ -"...)
@@ -318,55 +351,19 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 		b = append(b, '\n')
 		for c := rvecs.NewCursor(h.Block); c.Step(rx, ry); {
 			if c.S0 < c.S1 {
-				b = append(b, colors.Delete...)
-				for s := c.S0; s < c.S1; s++ {
-					b = append(b, prefixDelete...)
-					b = append(b, xlines.Line(s)...)
-					if len(b) >= flushAt {
-						var err error
-						if b, err = flush(w, b); err != nil {
-							return b, err
-						}
-					}
+				if b, err = appendRun(b, prefixDelete, xlines, c.S0, c.S1, colors.Delete, xMissingNewline); err != nil {
+					return b, err
 				}
-				if xMissingNewline && c.S1 == xlines.Len() {
-					b = append(b, missingNewline...)
-				}
-				b = append(b, colors.Reset...)
 			}
 			if c.T0 < c.T1 {
-				b = append(b, colors.Insert...)
-				for t := c.T0; t < c.T1; t++ {
-					b = append(b, prefixInsert...)
-					b = append(b, ylines.Line(t)...)
-					if len(b) >= flushAt {
-						var err error
-						if b, err = flush(w, b); err != nil {
-							return b, err
-						}
-					}
+				if b, err = appendRun(b, prefixInsert, ylines, c.T0, c.T1, colors.Insert, yMissingNewline); err != nil {
+					return b, err
 				}
-				if yMissingNewline && c.T1 == ylines.Len() {
-					b = append(b, missingNewline...)
-				}
-				b = append(b, colors.Reset...)
 			}
 			if c.MK > 0 {
-				b = append(b, colors.Match...)
-				for s := c.MS; s < c.MS+c.MK; s++ {
-					b = append(b, prefixMatch...)
-					b = append(b, xlines.Line(s)...)
-					if len(b) >= flushAt {
-						var err error
-						if b, err = flush(w, b); err != nil {
-							return b, err
-						}
-					}
+				if b, err = appendRun(b, prefixMatch, xlines, c.MS, c.MS+c.MK, colors.Match, xMissingNewline); err != nil {
+					return b, err
 				}
-				if xMissingNewline && c.MS+c.MK == xlines.Len() {
-					b = append(b, missingNewline...)
-				}
-				b = append(b, colors.Reset...)
 			}
 		}
 	}
@@ -540,18 +537,6 @@ func diffLines[T string | []byte](x, y T, cfg config.Config) lineDiff[T] {
 		indentheuristic.Apply(&d.x, &d.y, d.rx, d.ry)
 	}
 	return d
-}
-
-// xLine returns line i of x.
-func (d *lineDiff[T]) xLine(i int) T {
-	start, end := d.x.Span(i)
-	return d.xin[start:end]
-}
-
-// yLine returns line i of y.
-func (d *lineDiff[T]) yLine(i int) T {
-	start, end := d.y.Span(i)
-	return d.yin[start:end]
 }
 
 // release returns the memory of d to the pools. d must not be used after

@@ -904,3 +904,36 @@ func TestSplitExactMinSkip(t *testing.T) {
 		t.Fatalf("Split y lines mismatch")
 	}
 }
+
+func TestActiveOffsets(t *testing.T) {
+	prefix := strings.Repeat("common_prefix_line\n", 10)
+	suffix := strings.Repeat("common_suffix_line\n", 10)
+	xs := prefix + "old_a\nold_b\n" + suffix
+	ys := prefix + "new_a\nnew_b\n" + suffix
+
+	xl, yl, active := AppendSplit(nil, xs, ys, SkipEdges)
+	defer xl.Release()
+	defer yl.Release()
+
+	if len(active) != 1 {
+		t.Fatalf("got %d active blocks, want 1", len(active))
+	}
+	b := active[0]
+	src, offs := xl.ActiveOffsets(b.X0, b.X1)
+	if len(offs) != b.X1-b.X0+1 || src[offs[0]:offs[1]] != "old_a\n" {
+		t.Fatalf("unexpected active offsets: len=%d first=%q", len(offs), src[offs[0]:offs[1]])
+	}
+
+	didPanic := false
+	func() {
+		defer func() {
+			if recover() != nil {
+				didPanic = true
+			}
+		}()
+		xl.ActiveOffsets(0, b.X0)
+	}()
+	if !didPanic {
+		t.Fatal("ActiveOffsets on unmaterialized prefix did not panic")
+	}
+}

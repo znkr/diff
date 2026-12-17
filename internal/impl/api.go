@@ -215,8 +215,8 @@ func (d lineDiff) solveBlock(rx, ry rvecs.Vec, b block.Block) {
 	if markTrivial(rx, ry, b) {
 		return
 	}
-	xs, xb := d.x.Offsets(b.X0, b.X1)
-	ys, yb := d.y.Offsets(b.Y0, b.Y1)
+	xs, xb := d.x.ActiveOffsets(b.X0, b.X1)
+	ys, yb := d.y.ActiveOffsets(b.Y0, b.Y1)
 	if d.cfg.Mode != config.ModeFast && (b.X1-b.X0 == 1 || b.Y1-b.Y0 == 1) {
 		markSingle(rx, ry, b, func(s, t int) bool {
 			si, ti := s-b.X0, t-b.Y0

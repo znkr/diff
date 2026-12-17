@@ -1215,6 +1215,30 @@ end
 	}
 }
 
+func TestBytesEditLineCapClamped(t *testing.T) {
+	x := []byte("first\nsecond\nthird\n")
+	y := []byte("first\nchanged\nthird\n")
+	origX, origY := string(x), string(y)
+
+	for _, e := range Edits(x, y) {
+		if cap(e.Line) != len(e.Line) {
+			t.Fatalf("Edits: cap(%q) = %d, want %d", e.Line, cap(e.Line), len(e.Line))
+		}
+		_ = append(e.Line, 'Z')
+	}
+	for _, h := range Hunks(x, y) {
+		for _, e := range h.Edits {
+			if cap(e.Line) != len(e.Line) {
+				t.Fatalf("Hunks: cap(%q) = %d, want %d", e.Line, cap(e.Line), len(e.Line))
+			}
+			_ = append(e.Line, 'Z')
+		}
+	}
+	if string(x) != origX || string(y) != origY {
+		t.Fatalf("appending to []byte Edit.Line mutated input slices: x=%q y=%q", x, y)
+	}
+}
+
 type test struct {
 	name     string
 	filename string
