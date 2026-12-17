@@ -46570,7 +46570,7 @@ func rewriteBlockPPC64(b *Block) bool {
  	case OpRsh64x8:
  		return rewriteValuePPC64_OpRsh64x8_0(v)
  	case OpRsh8Ux16:
-@@ -1832,42 +1832,26 @@
+@@ -1832,41 +1832,25 @@
  	// cond: isSigned(x.Type) && isSigned(y.Type)
  	// result: (Equal (CMPW (SignExt16to32 x) (SignExt16to32 y)))
  	for {
@@ -46606,8 +46606,7 @@ func rewriteBlockPPC64(b *Block) bool {
 -		v0.AddArg(v2)
 -		v.AddArg(v0)
 -		return true
-+		break
- 	}
+-	}
 -	// match: (Eq16 y x)
 -	// cond: isSigned(x.Type) && isSigned(y.Type)
 -	// result: (Equal (CMPW (SignExt16to32 x) (SignExt16to32 y)))
@@ -46627,10 +46626,10 @@ func rewriteBlockPPC64(b *Block) bool {
 -		v0.AddArg(v2)
 -		v.AddArg(v0)
 -		return true
--	}
++		break
+ 	}
  	// match: (Eq16 x y)
  	// result: (Equal (CMPW (ZeroExt16to32 x) (ZeroExt16to32 y)))
- 	for {
 @@ -1952,41 +1936,25 @@
  	// cond: isSigned(x.Type) && isSigned(y.Type)
  	// result: (Equal (CMPW (SignExt8to32 x) (SignExt8to32 y)))
@@ -46801,7 +46800,7 @@ func rewriteBlockPPC64(b *Block) bool {
  	}
  	// match: (Lsh64x64 x (ANDconst <typ.Int64> [63] y))
  	// result: (SLD x (ANDconst <typ.Int64> [63] y))
-@@ -4701,42 +4631,26 @@
+@@ -4701,41 +4631,25 @@
  	// cond: isSigned(x.Type) && isSigned(y.Type)
  	// result: (NotEqual (CMPW (SignExt16to32 x) (SignExt16to32 y)))
  	for {
@@ -46837,8 +46836,7 @@ func rewriteBlockPPC64(b *Block) bool {
 -		v0.AddArg(v2)
 -		v.AddArg(v0)
 -		return true
-+		break
- 	}
+-	}
 -	// match: (Neq16 y x)
 -	// cond: isSigned(x.Type) && isSigned(y.Type)
 -	// result: (NotEqual (CMPW (SignExt16to32 x) (SignExt16to32 y)))
@@ -46858,36 +46856,16 @@ func rewriteBlockPPC64(b *Block) bool {
 -		v0.AddArg(v2)
 -		v.AddArg(v0)
 -		return true
--	}
++		break
+ 	}
  	// match: (Neq16 x y)
  	// result: (NotEqual (CMPW (ZeroExt16to32 x) (ZeroExt16to32 y)))
- 	for {
 @@ -4821,41 +4735,25 @@
  	// cond: isSigned(x.Type) && isSigned(y.Type)
  	// result: (NotEqual (CMPW (SignExt8to32 x) (SignExt8to32 y)))
  	for {
 -		y := v.Args[1]
 -		x := v.Args[0]
--		if !(isSigned(x.Type) && isSigned(y.Type)) {
--			break
--		}
--		v.reset(OpPPC64NotEqual)
--		v0 := b.NewValue0(v.Pos, OpPPC64CMPW, types.TypeFlags)
--		v1 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
--		v1.AddArg(x)
--		v0.AddArg(v1)
--		v2 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
--		v2.AddArg(y)
--		v0.AddArg(v2)
--		v.AddArg(v0)
--		return true
--	}
--	// match: (Neq8 y x)
--	// cond: isSigned(x.Type) && isSigned(y.Type)
--	// result: (NotEqual (CMPW (SignExt8to32 x) (SignExt8to32 y)))
--	for {
--		x := v.Args[1]
--		y := v.Args[0]
 -		if !(isSigned(x.Type) && isSigned(y.Type)) {
 -			break
 +		_ = v.Args[1]
@@ -46908,6 +46886,26 @@ func rewriteBlockPPC64(b *Block) bool {
 +			v.AddArg(v0)
 +			return true
  		}
+-		v.reset(OpPPC64NotEqual)
+-		v0 := b.NewValue0(v.Pos, OpPPC64CMPW, types.TypeFlags)
+-		v1 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
+-		v1.AddArg(x)
+-		v0.AddArg(v1)
+-		v2 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
+-		v2.AddArg(y)
+-		v0.AddArg(v2)
+-		v.AddArg(v0)
+-		return true
+-	}
+-	// match: (Neq8 y x)
+-	// cond: isSigned(x.Type) && isSigned(y.Type)
+-	// result: (NotEqual (CMPW (SignExt8to32 x) (SignExt8to32 y)))
+-	for {
+-		x := v.Args[1]
+-		y := v.Args[0]
+-		if !(isSigned(x.Type) && isSigned(y.Type)) {
+-			break
+-		}
 -		v.reset(OpPPC64NotEqual)
 -		v0 := b.NewValue0(v.Pos, OpPPC64CMPW, types.TypeFlags)
 -		v1 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
@@ -61011,7 +61009,24 @@ func rewriteBlockPPC64(b *Block) bool {
 -		x := v.Args[0]
 -		if !(isSigned(x.Type) && isSigned(y.Type)) {
 -			break
--		}
++		_ = v.Args[1]
++		for _i0 := 0; _i0 <= 1; _i0++ {
++			x := v.Args[_i0]
++			y := v.Args[1^_i0]
++			if !(isSigned(x.Type) && isSigned(y.Type)) {
++				continue
++			}
++			v.reset(OpPPC64NotEqual)
++			v0 := b.NewValue0(v.Pos, OpPPC64CMPW, types.TypeFlags)
++			v1 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
++			v1.AddArg(x)
++			v0.AddArg(v1)
++			v2 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
++			v2.AddArg(y)
++			v0.AddArg(v2)
++			v.AddArg(v0)
++			return true
+ 		}
 -		v.reset(OpPPC64NotEqual)
 -		v0 := b.NewValue0(v.Pos, OpPPC64CMPW, types.TypeFlags)
 -		v1 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
@@ -61031,24 +61046,7 @@ func rewriteBlockPPC64(b *Block) bool {
 -		y := v.Args[0]
 -		if !(isSigned(x.Type) && isSigned(y.Type)) {
 -			break
-+		_ = v.Args[1]
-+		for _i0 := 0; _i0 <= 1; _i0++ {
-+			x := v.Args[_i0]
-+			y := v.Args[1^_i0]
-+			if !(isSigned(x.Type) && isSigned(y.Type)) {
-+				continue
-+			}
-+			v.reset(OpPPC64NotEqual)
-+			v0 := b.NewValue0(v.Pos, OpPPC64CMPW, types.TypeFlags)
-+			v1 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
-+			v1.AddArg(x)
-+			v0.AddArg(v1)
-+			v2 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)
-+			v2.AddArg(y)
-+			v0.AddArg(v2)
-+			v.AddArg(v0)
-+			return true
- 		}
+-		}
 -		v.reset(OpPPC64NotEqual)
 -		v0 := b.NewValue0(v.Pos, OpPPC64CMPW, types.TypeFlags)
 -		v1 := b.NewValue0(v.Pos, OpSignExt8to32, typ.Int32)

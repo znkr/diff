@@ -123,12 +123,12 @@ func (m sliceMatcher[T]) pick(pos, x1 int) int {
 	return -1
 }
 
-func (m sliceMatcher[T]) expand(b block.Block, px, py int) (block.Block, bool) {
+func (m sliceMatcher[T]) expand(b block.Block, px, py, minBlock int) (block.Block, int, int, bool) {
 	hit := block.Expand(m.x, m.y, b, px, py, needleLen)
-	if hit.X1-hit.X0 < m.minBlock {
-		return block.Block{}, false
+	if hit.X1-hit.X0 < minBlock {
+		return block.Block{}, hit.Y0, hit.Y1, false
 	}
-	return hit, true
+	return hit, hit.Y0, hit.Y1, true
 }
 
 func (m sliceMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (block.Block, ProbeStatus) {
@@ -137,16 +137,29 @@ func (m sliceMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (bl
 		return block.Block{}, ProbeMiss
 	}
 	e0, e1, e2, e3 := m.x[px], m.x[px+1], m.x[px+2], m.x[px+3]
+	isTiny := minDist == 0 && maxDist <= baseTinyWin
+	centerMin := m.minBlock
+	bandMin := m.minBlock
+	if isTiny {
+		centerMin = max(8, m.minBlock/4)
+		bandMin = max(8, m.minBlock/2)
+	}
 	falseHits := 0
+	maxRawLen := 0
 	if minDist == 0 {
 		if cy >= y0 && cy <= maxY && m.y[cy] == e0 && m.y[cy+1] == e1 && m.y[cy+2] == e2 && m.y[cy+3] == e3 {
-			if hit, ok := m.expand(b, px, cy); ok {
+			hit, rawY0, rawY1, ok := m.expand(b, px, cy, centerMin)
+			if ok {
 				return hit, ProbeHit
 			}
+			maxRawLen = max(maxRawLen, rawY1-rawY0)
 			falseHits++
 		}
 		minDist = 1
 		if minDist > maxDist {
+			if isTiny && maxRawLen >= centerMin {
+				return block.Block{}, ProbeLocalMatch
+			}
 			return block.Block{}, ProbeMiss
 		}
 	}
@@ -156,24 +169,34 @@ func (m sliceMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (bl
 		win := m.y[band.lo : band.hi+needleLen]
 		scan := win[:len(win)-(needleLen-1)]
 		if !band.reverse {
-			for i, v := range scan {
-				if v == e0 && win[i+1] == e1 && win[i+2] == e2 && win[i+3] == e3 {
-					if hit, ok := m.expand(b, px, band.lo+i); ok {
+			for i := 0; i < len(scan); i++ {
+				if scan[i] == e0 && win[i+1] == e1 && win[i+2] == e2 && win[i+3] == e3 {
+					hit, rawY0, rawY1, ok := m.expand(b, px, band.lo+i, bandMin)
+					if ok {
 						return hit, ProbeHit
 					}
+					maxRawLen = max(maxRawLen, rawY1-rawY0)
 					if falseHits++; falseHits >= 4 {
 						return block.Block{}, ProbeRepeated
+					}
+					if next := rawY1 - band.lo - 1; next > i {
+						i = next
 					}
 				}
 			}
 		} else {
 			for i := len(scan) - 1; i >= 0; i-- {
 				if scan[i] == e0 && win[i+1] == e1 && win[i+2] == e2 && win[i+3] == e3 {
-					if hit, ok := m.expand(b, px, band.lo+i); ok {
+					hit, rawY0, rawY1, ok := m.expand(b, px, band.lo+i, bandMin)
+					if ok {
 						return hit, ProbeHit
 					}
+					maxRawLen = max(maxRawLen, rawY1-rawY0)
 					if falseHits++; falseHits >= 4 {
 						return block.Block{}, ProbeRepeated
+					}
+					if next := rawY0 - band.lo; next < i {
+						i = next
 					}
 				}
 			}
@@ -181,6 +204,9 @@ func (m sliceMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (bl
 	}
 	if falseHits >= 2 {
 		return block.Block{}, ProbeRepeated
+	}
+	if isTiny && maxRawLen >= centerMin {
+		return block.Block{}, ProbeLocalMatch
 	}
 	return block.Block{}, ProbeMiss
 }
@@ -216,22 +242,38 @@ func (m stringMatcher) search(b block.Block, px, cy, minDist, maxDist int) (bloc
 	if len(s0)|len(s1)|len(s2)|len(s3) == 0 {
 		return m.sliceMatcher.search(b, px, cy, minDist, maxDist)
 	}
+	isTiny := minDist == 0 && maxDist <= baseTinyWin
+	centerMin := m.minBlock
+	bandMin := m.minBlock
+	if isTiny {
+		centerMin = max(8, m.minBlock/4)
+		bandMin = max(8, m.minBlock/2)
+	}
 	falseHits := 0
+	maxRawLen := 0
 	if minDist == 0 {
 		if cy >= y0 && cy <= maxY && m.y[cy] == s0 && m.y[cy+1] == s1 && m.y[cy+2] == s2 && m.y[cy+3] == s3 {
-			if hit, ok := m.expand(b, px, cy); ok {
+			hit, rawY0, rawY1, ok := m.expand(b, px, cy, centerMin)
+			if ok {
 				return hit, ProbeHit
 			}
+			maxRawLen = max(maxRawLen, rawY1-rawY0)
 			falseHits++
 		}
 		minDist = 1
 		if minDist > maxDist {
+			if isTiny && maxRawLen >= centerMin {
+				return block.Block{}, ProbeLocalMatch
+			}
 			return block.Block{}, ProbeMiss
 		}
 	}
 
 	bands, n := searchBands(b, cy, minDist, maxDist)
 	if n == 0 {
+		if isTiny && maxRawLen >= centerMin {
+			return block.Block{}, ProbeLocalMatch
+		}
 		return block.Block{}, ProbeMiss
 	}
 
@@ -243,16 +285,7 @@ func (m stringMatcher) search(b block.Block, px, cy, minDist, maxDist int) (bloc
 		idx = tLen - 2
 	}
 	tb := target[idx]
-
-	tryHit := func(win []string, base, i int) (block.Block, bool) {
-		if win[i] == s0 && win[i+1] == s1 && win[i+2] == s2 && win[i+3] == s3 {
-			if hit, ok := m.expand(b, px, base+i); ok {
-				return hit, true
-			}
-			falseHits++
-		}
-		return block.Block{}, false
-	}
+	fb := target[0]
 
 	if uint(idx) >= uint(tLen) {
 		return block.Block{}, ProbeMiss
@@ -261,25 +294,40 @@ func (m stringMatcher) search(b block.Block, px, cy, minDist, maxDist int) (bloc
 		win := m.y[band.lo : band.hi+needleLen]
 		scan := win[best : len(win)-(needleLen-1-best)]
 		if !band.reverse {
-			for i, v := range scan {
-				if len(v) == tLen && v[idx] == tb && v == target {
-					if hit, ok := tryHit(win, band.lo, i); ok {
-						return hit, ProbeHit
-					}
-					if falseHits >= 4 {
-						return block.Block{}, ProbeRepeated
+			for i := 0; i < len(scan); i++ {
+				v := scan[i]
+				if len(v) == tLen && v[idx] == tb && v[0] == fb && v == target {
+					if win[i] == s0 && win[i+1] == s1 && win[i+2] == s2 && win[i+3] == s3 {
+						hit, rawY0, rawY1, ok := m.expand(b, px, band.lo+i, bandMin)
+						if ok {
+							return hit, ProbeHit
+						}
+						maxRawLen = max(maxRawLen, rawY1-rawY0)
+						if falseHits++; falseHits >= 4 {
+							return block.Block{}, ProbeRepeated
+						}
+						if next := rawY1 - band.lo - 1; next > i {
+							i = next
+						}
 					}
 				}
 			}
 		} else {
 			for i := len(scan) - 1; i >= 0; i-- {
 				v := scan[i]
-				if len(v) == tLen && v[idx] == tb && v == target {
-					if hit, ok := tryHit(win, band.lo, i); ok {
-						return hit, ProbeHit
-					}
-					if falseHits >= 4 {
-						return block.Block{}, ProbeRepeated
+				if len(v) == tLen && v[idx] == tb && v[0] == fb && v == target {
+					if win[i] == s0 && win[i+1] == s1 && win[i+2] == s2 && win[i+3] == s3 {
+						hit, rawY0, rawY1, ok := m.expand(b, px, band.lo+i, bandMin)
+						if ok {
+							return hit, ProbeHit
+						}
+						maxRawLen = max(maxRawLen, rawY1-rawY0)
+						if falseHits++; falseHits >= 4 {
+							return block.Block{}, ProbeRepeated
+						}
+						if next := rawY0 - band.lo; next < i {
+							i = next
+						}
 					}
 				}
 			}
@@ -287,6 +335,9 @@ func (m stringMatcher) search(b block.Block, px, cy, minDist, maxDist int) (bloc
 	}
 	if falseHits >= 2 {
 		return block.Block{}, ProbeRepeated
+	}
+	if isTiny && maxRawLen >= centerMin {
+		return block.Block{}, ProbeLocalMatch
 	}
 	return block.Block{}, ProbeMiss
 }
@@ -312,12 +363,12 @@ func (m funcMatcher[T]) pick(pos, x1 int) int {
 	return -1
 }
 
-func (m funcMatcher[T]) expand(b block.Block, px, py int) (block.Block, bool) {
+func (m funcMatcher[T]) expand(b block.Block, px, py, minBlock int) (block.Block, int, int, bool) {
 	hit := block.ExpandFunc(m.x, m.y, b, px, py, needleLen, m.eq)
-	if hit.X1-hit.X0 < m.minBlock {
-		return block.Block{}, false
+	if hit.X1-hit.X0 < minBlock {
+		return block.Block{}, hit.Y0, hit.Y1, false
 	}
-	return hit, true
+	return hit, hit.Y0, hit.Y1, true
 }
 
 func (m funcMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (block.Block, ProbeStatus) {
@@ -326,16 +377,29 @@ func (m funcMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (blo
 		return block.Block{}, ProbeMiss
 	}
 	e0, e1, e2, e3 := m.x[px], m.x[px+1], m.x[px+2], m.x[px+3]
+	isTiny := minDist == 0 && maxDist <= baseTinyWin
+	centerMin := m.minBlock
+	bandMin := m.minBlock
+	if isTiny {
+		centerMin = max(8, m.minBlock/4)
+		bandMin = max(8, m.minBlock/2)
+	}
 	falseHits := 0
+	maxRawLen := 0
 	if minDist == 0 {
 		if cy >= y0 && cy <= maxY && m.eq(m.y[cy], e0) && m.eq(m.y[cy+1], e1) && m.eq(m.y[cy+2], e2) && m.eq(m.y[cy+3], e3) {
-			if hit, ok := m.expand(b, px, cy); ok {
+			hit, rawY0, rawY1, ok := m.expand(b, px, cy, centerMin)
+			if ok {
 				return hit, ProbeHit
 			}
+			maxRawLen = max(maxRawLen, rawY1-rawY0)
 			falseHits++
 		}
 		minDist = 1
 		if minDist > maxDist {
+			if isTiny && maxRawLen >= centerMin {
+				return block.Block{}, ProbeLocalMatch
+			}
 			return block.Block{}, ProbeMiss
 		}
 	}
@@ -345,24 +409,34 @@ func (m funcMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (blo
 		win := m.y[band.lo : band.hi+needleLen]
 		scan := win[:len(win)-(needleLen-1)]
 		if !band.reverse {
-			for i, v := range scan {
-				if m.eq(v, e0) && m.eq(win[i+1], e1) && m.eq(win[i+2], e2) && m.eq(win[i+3], e3) {
-					if hit, ok := m.expand(b, px, band.lo+i); ok {
+			for i := 0; i < len(scan); i++ {
+				if m.eq(scan[i], e0) && m.eq(win[i+1], e1) && m.eq(win[i+2], e2) && m.eq(win[i+3], e3) {
+					hit, rawY0, rawY1, ok := m.expand(b, px, band.lo+i, bandMin)
+					if ok {
 						return hit, ProbeHit
 					}
+					maxRawLen = max(maxRawLen, rawY1-rawY0)
 					if falseHits++; falseHits >= 4 {
 						return block.Block{}, ProbeRepeated
+					}
+					if next := rawY1 - band.lo - 1; next > i {
+						i = next
 					}
 				}
 			}
 		} else {
 			for i := len(scan) - 1; i >= 0; i-- {
 				if m.eq(scan[i], e0) && m.eq(win[i+1], e1) && m.eq(win[i+2], e2) && m.eq(win[i+3], e3) {
-					if hit, ok := m.expand(b, px, band.lo+i); ok {
+					hit, rawY0, rawY1, ok := m.expand(b, px, band.lo+i, bandMin)
+					if ok {
 						return hit, ProbeHit
 					}
+					maxRawLen = max(maxRawLen, rawY1-rawY0)
 					if falseHits++; falseHits >= 4 {
 						return block.Block{}, ProbeRepeated
+					}
+					if next := rawY0 - band.lo; next < i {
+						i = next
 					}
 				}
 			}
@@ -370,6 +444,9 @@ func (m funcMatcher[T]) search(b block.Block, px, cy, minDist, maxDist int) (blo
 	}
 	if falseHits >= 2 {
 		return block.Block{}, ProbeRepeated
+	}
+	if isTiny && maxRawLen >= centerMin {
+		return block.Block{}, ProbeLocalMatch
 	}
 	return block.Block{}, ProbeMiss
 }

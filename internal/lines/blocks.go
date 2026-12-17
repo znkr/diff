@@ -27,12 +27,12 @@ const (
 	byteMinBlock = 2048
 
 	// byteMinSkip is the minimum total skipped bytes required to commit
-	// interior-block splitting in [AppendSplit]; it matches lazySkipMinBytes.
-	byteMinSkip = 4096
+	// interior-block splitting in [AppendSplit].
+	byteMinSkip = 2048
 
 	// byteBlockMinInput is the minimum per-side trimmed byte length before
 	// [AppendSplit] searches for interior blocks.
-	byteBlockMinInput = 8192
+	byteBlockMinInput = 4096
 
 	byteNeedleLen = 48
 )
@@ -83,13 +83,17 @@ type byteProbe struct {
 // the aligned block is at least byteMinBlock bytes. On failure it updates
 // p.maxRawLen with the unaligned match length.
 func (p *byteProbe) expand(y int) (byteBlock, int, bool) {
+	return p.expandMin(y, byteMinBlock)
+}
+
+func (p *byteProbe) expandMin(y, minBlock int) (byteBlock, int, bool) {
 	back := commonSuffix(p.xs[p.b.X0:p.x], p.ys[p.b.Y0:y])
 	fwd := commonPrefix(p.xs[p.x+byteNeedleLen:p.b.X1], p.ys[y+byteNeedleLen:p.b.Y1])
 	nlines := back.lines + strings.Count(p.xs[p.x:p.x+byteNeedleLen], "\n") + fwd.lines
 	x0, y0 := p.x-back.bytes, y-back.bytes
 	x1, y1 := p.x+byteNeedleLen+fwd.bytes, y+byteNeedleLen+fwd.bytes
 	rawLen := x1 - x0
-	if nlines == 0 || rawLen < byteMinBlock {
+	if nlines == 0 || rawLen < minBlock {
 		p.maxRawLen = max(p.maxRawLen, rawLen)
 		return byteBlock{}, y1, false
 	}
@@ -111,7 +115,7 @@ func (p *byteProbe) expand(y int) (byteBlock, int, bool) {
 		x1 = x0 + i + 1
 		y1 = y0 + i + 1
 	}
-	if x1-x0 < byteMinBlock {
+	if x1-x0 < minBlock {
 		p.maxRawLen = max(p.maxRawLen, rawLen)
 		return byteBlock{}, y1, false
 	}
@@ -121,7 +125,7 @@ func (p *byteProbe) expand(y int) (byteBlock, int, bool) {
 // searchRange scans p.ys[lo:hi] for p.xs[p.x:p.x+byteNeedleLen] and expands
 // matches within p.b, incrementing *falseHits on failed expansions until it
 // reaches 4.
-func (p *byteProbe) searchRange(lo, hi int, falseHits *int) (byteBlock, bool) {
+func (p *byteProbe) searchRange(lo, hi, minBlock int, falseHits *int) (byteBlock, bool) {
 	lo = max(lo, p.b.Y0)
 	hi = min(hi, p.b.Y1)
 	if hi-lo < byteNeedleLen {
@@ -135,7 +139,7 @@ func (p *byteProbe) searchRange(lo, hi int, falseHits *int) (byteBlock, bool) {
 			return byteBlock{}, false
 		}
 		y := off + idx
-		hit, rawY1, ok := p.expand(y)
+		hit, rawY1, ok := p.expandMin(y, minBlock)
 		if ok {
 			return hit, true
 		}
@@ -154,16 +158,28 @@ func (p *byteProbe) searchWindow(center, maxDist int) (byteBlock, blockmatch.Pro
 		return byteBlock{}, blockmatch.ProbeMiss
 	}
 
-	centerHits := 0
+	// Distance-scaled acceptance threshold (Kalman-style innovation gate):
+	// exact/near on-diagonal hits accept shorter blocks (512B), while wider
+	// local shifts and endWindow (maxDist > 2048) require longer matches.
+	centerMin := 512
+	nearMin := 1024
+	outerMin := 1536
+	if maxDist > 2048 {
+		centerMin = byteMinBlock
+		nearMin = byteMinBlock
+		outerMin = byteMinBlock
+	}
+
+	falseHits := 0
 	rLo := max(lo, center)
 	lEnd := min(hi, center)
 	if center >= lo && center+byteNeedleLen <= hi {
 		if p.ys[center:center+byteNeedleLen] == p.xs[p.x:p.x+byteNeedleLen] {
-			hit, rawY1, ok := p.expand(center)
+			hit, rawY1, ok := p.expandMin(center, centerMin)
 			if ok {
 				return hit, blockmatch.ProbeHit
 			}
-			centerHits = 1
+			falseHits = 1
 			rLo = max(center+byteNeedleLen, rawY1)
 		} else {
 			rLo = center + 1
@@ -173,33 +189,41 @@ func (p *byteProbe) searchWindow(center, maxDist int) (byteBlock, blockmatch.Pro
 	// Search a tight band around center first so nearby matches beat distant
 	// periodic hits, then search the remaining right and left wings.
 	const nearDist = 512
-	rFalse, lFalse := centerHits, centerHits
 	if nearR := min(hi, center+nearDist+byteNeedleLen-1); rLo+byteNeedleLen <= nearR {
-		if hit, ok := p.searchRange(rLo, nearR, &rFalse); ok {
+		if hit, ok := p.searchRange(rLo, nearR, nearMin, &falseHits); ok {
 			return hit, blockmatch.ProbeHit
+		}
+		if falseHits >= 4 {
+			return byteBlock{}, blockmatch.ProbeRepeated
 		}
 		rLo = max(rLo, nearR-byteNeedleLen+1)
 	}
 	if nearL := max(lo, center-nearDist); nearL < lEnd {
-		if hit, ok := p.searchRange(nearL, min(hi, lEnd+byteNeedleLen-1), &lFalse); ok {
+		if hit, ok := p.searchRange(nearL, min(hi, lEnd+byteNeedleLen-1), nearMin, &falseHits); ok {
 			return hit, blockmatch.ProbeHit
+		}
+		if falseHits >= 4 {
+			return byteBlock{}, blockmatch.ProbeRepeated
 		}
 		lEnd = nearL
 	}
 	if rLo+byteNeedleLen <= hi {
-		if hit, ok := p.searchRange(rLo, hi, &rFalse); ok {
+		if hit, ok := p.searchRange(rLo, hi, outerMin, &falseHits); ok {
 			return hit, blockmatch.ProbeHit
+		}
+		if falseHits >= 4 {
+			return byteBlock{}, blockmatch.ProbeRepeated
 		}
 	}
 	if lo < lEnd {
-		if hit, ok := p.searchRange(lo, min(hi, lEnd+byteNeedleLen-1), &lFalse); ok {
+		if hit, ok := p.searchRange(lo, min(hi, lEnd+byteNeedleLen-1), outerMin, &falseHits); ok {
 			return hit, blockmatch.ProbeHit
 		}
 	}
-	if rFalse+lFalse-centerHits >= 2 {
+	if falseHits >= 2 {
 		return byteBlock{}, blockmatch.ProbeRepeated
 	}
-	const smallMatchMin = 512
+	const smallMatchMin = 256
 	if p.maxRawLen >= smallMatchMin {
 		return byteBlock{}, blockmatch.ProbeLocalMatch
 	}
@@ -215,7 +239,7 @@ func (p *byteProbe) searchRing(y, minDist, maxDist int) (byteBlock, blockmatch.P
 	rFalse := 0
 	// Start byteNeedleLen before y+minDist to cover needle starts near the right
 	// edge that searchWindow could not reach within [center-maxDist, center+maxDist).
-	if hit, ok := p.searchRange(y+minDist-byteNeedleLen, y+maxDist, &rFalse); ok {
+	if hit, ok := p.searchRange(y+minDist-byteNeedleLen, y+maxDist, byteMinBlock, &rFalse); ok {
 		return hit, blockmatch.ProbeHit
 	}
 	lo := max(p.b.Y0, y-maxDist)
@@ -225,13 +249,13 @@ func (p *byteProbe) searchRing(y, minDist, maxDist int) (byteBlock, blockmatch.P
 	}
 	lFalse := 0
 	if mid := max(lo, y-minDist-4096); mid < lEnd {
-		if hit, ok := p.searchRange(mid, lEnd+byteNeedleLen-1, &lFalse); ok {
+		if hit, ok := p.searchRange(mid, lEnd+byteNeedleLen-1, byteMinBlock, &lFalse); ok {
 			return hit, blockmatch.ProbeHit
 		}
 		lEnd = mid
 	}
 	if lo < lEnd {
-		if hit, ok := p.searchRange(lo, lEnd+byteNeedleLen-1, &lFalse); ok {
+		if hit, ok := p.searchRange(lo, lEnd+byteNeedleLen-1, byteMinBlock, &lFalse); ok {
 			return hit, blockmatch.ProbeHit
 		}
 	}

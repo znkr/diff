@@ -862,11 +862,11 @@ func TestFindInteriorBlocksSmallLocalMatches(t *testing.T) {
 }
 
 func TestSplitExactMinSkip(t *testing.T) {
-	// Exactly byteMinSkip (4096) skipped interior bytes with zero prefix/suffix
+	// Exactly byteMinSkip (2048) skipped interior bytes with zero prefix/suffix
 	// must still populate active blocks rather than taking the eager path.
 	var mid strings.Builder
-	for i := range 64 {
-		// 64 bytes per line * 64 lines = 4096 bytes.
+	for i := range byteMinSkip / 64 {
+		// 64 bytes per line * (byteMinSkip/64) lines = byteMinSkip bytes.
 		mid.WriteString("unchanged_interior_block_line_")
 		mid.WriteByte(byte('0' + (i/10)%10))
 		mid.WriteByte(byte('0' + i%10))
@@ -876,7 +876,7 @@ func TestSplitExactMinSkip(t *testing.T) {
 		t.Fatalf("mid len = %d, want %d", mid.Len(), byteMinSkip)
 	}
 	var headX, headY, tailX, tailY strings.Builder
-	for i := range 100 {
+	for i := range 50 {
 		headX.WriteString("head_old_" + strconv.Itoa(i) + "_padding_0123456789\n")
 		headY.WriteString("head_new_" + strconv.Itoa(i) + "_padding_0123456789\n")
 		tailX.WriteString("tail_old_" + strconv.Itoa(i) + "_padding_0123456789\n")
@@ -890,7 +890,7 @@ func TestSplitExactMinSkip(t *testing.T) {
 	defer yl.Release()
 
 	if len(active) != 2 {
-		t.Fatalf("Split active = %+v, want 2 active blocks around 4096-byte interior", active)
+		t.Fatalf("Split active = %+v, want 2 active blocks around %d-byte interior", active, byteMinSkip)
 	}
 	wx, wy := splitOne(xs), splitOne(ys)
 	defer wx.Release()

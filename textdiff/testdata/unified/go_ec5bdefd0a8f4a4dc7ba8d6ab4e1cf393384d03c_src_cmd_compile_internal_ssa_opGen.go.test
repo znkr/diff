@@ -78561,11 +78561,10 @@ var linkRegWasm = int8(-1)
  	"cmd/internal/obj/mips"
  	"cmd/internal/obj/ppc64"
  	"cmd/internal/obj/riscv"
-@@ -91,6 +92,15 @@
- 	BlockARM64LEnoov
+@@ -92,6 +93,15 @@
  	BlockARM64GTnoov
  	BlockARM64GEnoov
-+
+ 
 +	BlockLOONG64EQ
 +	BlockLOONG64NE
 +	BlockLOONG64LTZ
@@ -78574,9 +78573,10 @@ var linkRegWasm = int8(-1)
 +	BlockLOONG64GEZ
 +	BlockLOONG64FPT
 +	BlockLOONG64FPF
- 
++
  	BlockMIPSEQ
  	BlockMIPSNE
+ 	BlockMIPSLTZ
 @@ -232,6 +242,15 @@
  	BlockARM64GTnoov: "GTnoov",
  	BlockARM64GEnoov: "GEnoov",

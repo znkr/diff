@@ -105406,7 +105406,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -3037,50 +2569,29 @@
+@@ -3037,49 +2569,28 @@
  	// result: (ADDSDload x [off] {sym} ptr mem)
  	for {
  		_ = v.Args[1]
@@ -105449,8 +105449,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(ptr)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
 -	// match: (ADDSD l:(MOVSDload [off] {sym} ptr mem) x)
 -	// cond: canMergeLoadClobber(v, l, x) && clobber(l)
 -	// result: (ADDSDload x [off] {sym} ptr mem)
@@ -105474,11 +105473,11 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(ptr)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
  	return false
  }
- func rewriteValueAMD64_OpAMD64ADDSDload_0(v *Value) bool {
-@@ -3169,50 +2680,29 @@
+@@ -3169,49 +2680,28 @@
  	// result: (ADDSSload x [off] {sym} ptr mem)
  	for {
  		_ = v.Args[1]
@@ -105521,8 +105520,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(ptr)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
 -	// match: (ADDSS l:(MOVSSload [off] {sym} ptr mem) x)
 -	// cond: canMergeLoadClobber(v, l, x) && clobber(l)
 -	// result: (ADDSSload x [off] {sym} ptr mem)
@@ -105546,10 +105544,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(ptr)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
  	return false
  }
- func rewriteValueAMD64_OpAMD64ADDSSload_0(v *Value) bool {
 @@ -3299,114 +2789,69 @@
  	// match: (ANDL (NOTL (SHLL (MOVLconst [1]) y)) x)
  	// result: (BTRL x y)
@@ -106899,7 +106897,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -12472,47 +11555,25 @@
+@@ -12472,46 +11555,24 @@
  		if v_0.Op != OpAMD64ADDQ {
  			break
  		}
@@ -106933,8 +106931,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(val)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
 -	// match: (MOVBstore [off] {sym} (ADDQ idx ptr) val mem)
 -	// cond: ptr.Op != OpSB
 -	// result: (MOVBstoreidx1 [off] {sym} ptr idx val mem)
@@ -106960,10 +106957,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(val)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
  	// match: (MOVBstore [i] {s} p w x0:(MOVBstore [i-1] {s} p (SHRWconst [8] w) mem))
  	// cond: x0.Uses == 1 && clobber(x0)
- 	// result: (MOVWstore [i-1] {s} p (ROLWconst <w.Type> [8] w) mem)
 @@ -12545,10 +11606,6 @@
  		v.AddArg(mem)
  		return true
@@ -108139,7 +108136,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -17737,47 +16461,25 @@
+@@ -17737,46 +16461,24 @@
  		if v_0.Op != OpAMD64ADDQ {
  			break
  		}
@@ -108173,8 +108170,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(val)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
 -	// match: (MOVQstore [off] {sym} (ADDQ idx ptr) val mem)
 -	// cond: ptr.Op != OpSB
 -	// result: (MOVQstoreidx1 [off] {sym} ptr idx val mem)
@@ -108200,10 +108196,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(val)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
  	// match: (MOVQstore [off1] {sym1} (LEAL [off2] {sym2} base) val mem)
  	// cond: canMergeSym(sym1, sym2) && is32Bit(off1+off2)
- 	// result: (MOVQstore [off1+off2] {mergeSym(sym1,sym2)} base val mem)
 @@ -17854,9 +16556,6 @@
  		v.AddArg(mem)
  		return true
@@ -109281,7 +109277,7 @@ func rewriteBlockAMD64(b *Block) bool {
  	}
  	return false
  }
-@@ -23679,50 +22053,29 @@
+@@ -23679,49 +22053,28 @@
  	// result: (MULSDload x [off] {sym} ptr mem)
  	for {
  		_ = v.Args[1]
@@ -109324,8 +109320,7 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(ptr)
 -		v.AddArg(mem)
 -		return true
-+		break
- 	}
+-	}
 -	// match: (MULSD l:(MOVSDload [off] {sym} ptr mem) x)
 -	// cond: canMergeLoadClobber(v, l, x) && clobber(l)
 -	// result: (MULSDload x [off] {sym} ptr mem)
@@ -109349,10 +109344,10 @@ func rewriteBlockAMD64(b *Block) bool {
 -		v.AddArg(ptr)
 -		v.AddArg(mem)
 -		return true
--	}
++		break
+ 	}
  	return false
  }
- func rewriteValueAMD64_OpAMD64MULSDload_0(v *Value) bool {
 @@ -23811,49 +22164,28 @@
  	// result: (MULSSload x [off] {sym} ptr mem)
  	for {
