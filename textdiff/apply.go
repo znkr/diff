@@ -92,9 +92,8 @@ func ApplyHunks[T string | []byte](x T, hunks []Hunk[T], opts ...ApplyOption) (T
 	pos = 0
 	for _, h := range hunks {
 		if pos < h.LineNoX {
-			start, _ := xl.Span(pos)
-			_, end := xl.Span(h.LineNoX - 1)
-			out = append(out, xs[start:end]...)
+			_, off := xl.Offsets(pos, h.LineNoX)
+			out = append(out, xs[off[0]:off[len(off)-1]]...)
 		}
 		for _, e := range h.Edits {
 			if e.Op != diff.Delete {
@@ -104,8 +103,8 @@ func ApplyHunks[T string | []byte](x T, hunks []Hunk[T], opts ...ApplyOption) (T
 		pos = h.EndLineNoX
 	}
 	if pos < xl.Len() {
-		start, _ := xl.Span(pos)
-		out = append(out, xs[start:]...)
+		_, off := xl.Offsets(pos, xl.Len())
+		out = append(out, xs[off[0]:]...)
 	}
 	return mem.Own[T](out), nil
 }

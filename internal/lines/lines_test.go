@@ -905,3 +905,161 @@ func TestSplitExactMinSkip(t *testing.T) {
 		t.Fatalf("Split y lines mismatch")
 	}
 }
+
+func TestActiveOffsets(t *testing.T) {
+	prefix := strings.Repeat("common_prefix_line\n", 10)
+	suffix := strings.Repeat("common_suffix_line\n", 10)
+	xs := prefix + "old_a\nold_b\n" + suffix
+	ys := prefix + "new_a\nnew_b\n" + suffix
+
+	xl, yl, active := AppendSplit(nil, xs, ys, SkipEdges)
+	defer xl.Release()
+	defer yl.Release()
+
+	if len(active) != 1 {
+		t.Fatalf("got %d active blocks, want 1", len(active))
+	}
+	b := active[0]
+	src, offs := xl.ActiveOffsets(b.X0, b.X1)
+	if len(offs) != b.X1-b.X0+1 || src[offs[0]:offs[1]] != "old_a\n" {
+		t.Fatalf("unexpected active offsets: len=%d first=%q", len(offs), src[offs[0]:offs[1]])
+	}
+
+	didPanic := false
+	func() {
+		defer func() {
+			if recover() != nil {
+				didPanic = true
+			}
+		}()
+		xl.ActiveOffsets(0, b.X0)
+	}()
+	if !didPanic {
+		t.Fatal("ActiveOffsets on unmaterialized prefix did not panic")
+	}
+}
+
+// TestCommonPrefixSuffixLongNewlines exercises >33 KiB runs of '\n' so SIMD
+// uint8 newline accumulators must flush across multiple batches without
+// overflowing.
+func TestCommonPrefixSuffixLongNewlines(t *testing.T) {
+	const n = 40 * 1024
+	nls := strings.Repeat("\n", n)
+
+	if p := commonPrefix(nls+"x\n", nls+"y\n"); p.bytes != n || p.lines != n {
+		t.Fatalf("commonPrefix = %+v, want {bytes:%d lines:%d}", p, n, n)
+	}
+	if s := commonSuffix("x"+nls, "y"+nls); s.bytes != n || s.lines != n {
+		t.Fatalf("commonSuffix = %+v, want {bytes:%d lines:%d}", s, n, n)
+	}
+
+	xs := nls + "old\n" + nls
+	ys := nls + "new\n" + nls
+	xl, yl, active := AppendSplit(nil, xs, ys, SkipEdges)
+	defer xl.Release()
+	defer yl.Release()
+	if xl.Len() != 2*n+1 || yl.Len() != 2*n+1 {
+		t.Fatalf("Split lens = (%d, %d), want (%d, %d)", xl.Len(), yl.Len(), 2*n+1, 2*n+1)
+	}
+	if len(active) != 1 || active[0] != block.Make(n, n, n+1, n+1) {
+		t.Fatalf("Split active = %+v, want single block at [%d,%d)", active, n, n+1)
+	}
+}
+
+// TestSplitParallelEager exercises splitEagerPair's parallel path (>=2 MiB
+// active bytes with no skipped blocks) under -race.
+func TestSplitParallelEager(t *testing.T) {
+	const nLines = 45000
+	xs := strings.Repeat("old_parallel_eager_line_01\n", nLines)
+	ys := strings.Repeat("new_parallel_eager_line_02\n", nLines)
+
+	xl, yl, active := AppendSplit(nil, xs, ys, SkipInterior)
+	defer xl.Release()
+	defer yl.Release()
+
+	if xl.Len() != nLines || yl.Len() != nLines {
+		t.Fatalf("Split lens = (%d, %d), want (%d, %d)", xl.Len(), yl.Len(), nLines, nLines)
+	}
+	if len(active) != 1 || active[0] != block.Make(0, 0, nLines, nLines) {
+		t.Fatalf("Split active = %+v, want single full block", active)
+	}
+}
+
+// TestSplitParallelLazyWithInterior exercises lazySplitter.splitPair's parallel
+// path (>=2 MiB active bytes) when matched interior blocks are present.
+func TestSplitParallelLazyWithInterior(t *testing.T) {
+	const sideLines = 25000
+	headX := strings.Repeat("head_old_parallel_line_01\n", sideLines)
+	headY := strings.Repeat("head_new_parallel_line_02\n", sideLines)
+	tailX := strings.Repeat("tail_old_parallel_line_03\n", sideLines)
+	tailY := strings.Repeat("tail_new_parallel_line_04\n", sideLines)
+
+	var mid strings.Builder
+	for i := range 200 {
+		mid.WriteString("unchanged_interior_parallel_anchor_")
+		mid.WriteString(strconv.Itoa(i))
+		mid.WriteString("_0123456789abcdef\n")
+	}
+	middle := mid.String()
+
+	xs := headX + middle + tailX
+	ys := headY + middle + tailY
+
+	xl, yl, active := AppendSplit(nil, xs, ys, SkipInterior)
+	defer xl.Release()
+	defer yl.Release()
+
+	wantLines := 2*sideLines + 200
+	if xl.Len() != wantLines || yl.Len() != wantLines {
+		t.Fatalf("Split lens = (%d, %d), want (%d, %d)", xl.Len(), yl.Len(), wantLines, wantLines)
+	}
+	if len(active) < 2 {
+		t.Fatalf("Split active = %+v, want >= 2 active blocks around interior match", active)
+	}
+}
+
+// TestSplitLazyDenseGrow exercises pool.Ints.Grow in lazySplitter.split before
+// both an interior matched block and a common suffix when dense "\n"-only
+// active spans exceed the initial 1-line-per-16-bytes estimate.
+func TestSplitLazyDenseGrow(t *testing.T) {
+	t.Run("before_suffix", func(t *testing.T) {
+		suffix := strings.Repeat("common_suffix_line_0123456789abcdef\n", 100)
+		xs := "x\n" + strings.Repeat("\n", 4080) + suffix
+		ys := "y\n" + strings.Repeat("z\n", 4080) + suffix
+
+		xl, yl, active := AppendSplit(nil, xs, ys, SkipEdges)
+		defer xl.Release()
+		defer yl.Release()
+
+		want := 1 + 4080 + 100
+		if xl.Len() != want || yl.Len() != want {
+			t.Fatalf("Split lens = (%d, %d), want (%d, %d)", xl.Len(), yl.Len(), want, want)
+		}
+		if len(active) != 1 || active[0] != block.Make(0, 0, 4081, 4081) {
+			t.Fatalf("Split active = %+v, want [0,4081)", active)
+		}
+	})
+
+	t.Run("before_interior", func(t *testing.T) {
+		var mid strings.Builder
+		for i := range 150 {
+			mid.WriteString("interior_grow_block_line_")
+			mid.WriteString(strconv.Itoa(i))
+			mid.WriteString("_0123456789abcdef\n")
+		}
+		xs := "x\n" + strings.Repeat("\n", 3999) + mid.String() + "tail_x\n"
+		ys := "y\n" + strings.Repeat("z\n", 3999) + mid.String() + "tail_y\n"
+
+		xl, yl, active := AppendSplit(nil, xs, ys, SkipInterior)
+		defer xl.Release()
+		defer yl.Release()
+
+		want := 1 + 3999 + 150 + 1
+		if xl.Len() != want || yl.Len() != want {
+			t.Fatalf("Split lens = (%d, %d), want (%d, %d)", xl.Len(), yl.Len(), want, want)
+		}
+		if len(active) < 2 {
+			t.Fatalf("Split active = %+v, want >= 2 blocks around interior match", active)
+		}
+	})
+}
