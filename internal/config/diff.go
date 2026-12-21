@@ -47,11 +47,6 @@ type Diff struct {
 
 	// Unified diff output configuration.
 	Unified *Unified
-
-	// If set, internal/myers will always use the anchoring heuristic. This
-	// configuration is not exposed via an option API; its main use is for
-	// testing.
-	ForceAnchoringHeuristic bool
 }
 
 // Unified configures the output of textdiff.Unified, textdiff.AppendUnified
@@ -75,10 +70,9 @@ type ColorConfig struct {
 
 // DefaultDiff is the default diff configuration.
 var DefaultDiff = Diff{
-	Context:                 3,
-	Mode:                    ModeDefault,
-	IndentHeuristic:         false,
-	ForceAnchoringHeuristic: false,
+	Context:         3,
+	Mode:            ModeDefault,
+	IndentHeuristic: false,
 }
 
 // DiffFlag describes a single diff config entry. This is used to detect if
@@ -111,9 +105,6 @@ func FromDiffOptions(opts []DiffOption, allowed DiffFlag) Diff {
 		if flag & ^allowed != 0 {
 			panic("Option " + printFlag(flag) + " not allowed here")
 		}
-	}
-	if cfg.Mode != ModeDefault && cfg.ForceAnchoringHeuristic {
-		panic("ForceAnchoringHeuristic may only be set for ModeDefault")
 	}
 	return cfg
 }
