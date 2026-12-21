@@ -32,7 +32,7 @@ func Diff[T comparable](x, y []T, cfg config.Config) (rx, ry rvecs.Vec) {
 	s := sliceDiff[T]{x: x, y: y, cfg: cfg}
 
 	b := trimBounds(x, y, block.Make(0, 0, len(x), len(y)))
-	if cfg.Mode != config.ModeMinimal && !cfg.ForceAnchoringHeuristic &&
+	if cfg.Mode != config.ModeMinimal &&
 		b.X1-b.X0 >= blockmatch.MinInput && b.Y1-b.Y0 >= blockmatch.MinInput {
 		if _, isInt := any(x).([]int); !isInt || b.Size() > 16384 {
 			var activeBuf [33]block.Block
@@ -91,7 +91,7 @@ func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Config) (rx, ry r
 	s := hashDiff[T]{x: x, y: y, h: h, cfg: cfg}
 
 	b := trimBoundsEq(x, y, block.Make(0, 0, len(x), len(y)), h.Equal)
-	if cfg.Mode != config.ModeMinimal && !cfg.ForceAnchoringHeuristic &&
+	if cfg.Mode != config.ModeMinimal &&
 		b.X1-b.X0 >= blockmatch.MinInput && b.Y1-b.Y0 >= blockmatch.MinInput {
 		var activeBuf [33]block.Block
 		if active, ok := blockmatch.AppendActiveFunc(activeBuf[:0], x, y, b, h.Equal, blockmatch.DefaultOptions); ok {
@@ -128,7 +128,7 @@ func diffInt(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
 		// anchors, use the anchoring heuristic. This provides a significant
 		// performance boost and provides more optimal results than the other
 		// heuristics.
-		if p.nanchors > 0 && totalDiag > anchoringHeuristicMinInputLen || cfg.ForceAnchoringHeuristic {
+		if p.nanchors > 0 && totalDiag > anchoringHeuristicMinInputLen {
 			active := splitAtAnchors(p.x0, p.y0, b, p.nanchors, p.counts)
 			s.maxDiag = maxBlockDiag(active)
 			for _, a := range active {

@@ -1308,22 +1308,6 @@ func parseTests(t testing.TB) []test {
 							t.Fatalf("invalid value for indent-heuristic: %q", v)
 						}
 						name = append(name, k)
-					case "force-anchoring-heuristic":
-						switch v {
-						case "true":
-							// The inline function definition is necessary,
-							// because the anchoring heuristic is not exported
-							// as an option.
-							st.opts = append(st.opts, func(cfg *config.Config) config.Flag {
-								cfg.ForceAnchoringHeuristic = true
-								return 0
-							})
-						case "false":
-							// do nothing
-						default:
-							t.Fatalf("invalid value for force-anchoring-heuristic: %q", v)
-						}
-						name = append(name, k)
 					case "context":
 						n, err := strconv.ParseInt(v, 10, 64)
 						if err != nil {
