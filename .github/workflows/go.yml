@@ -38,7 +38,70 @@ jobs:
       run: go vet ./...
 
     - name: Test
-      run: go test -v -vet=off ./...
+      run: go test -race -v -vet=off ./...
+
+    - name: Test (386)
+      if: runner.arch == 'X64' && matrix.go-version == 'stable'
+      env:
+        GOARCH: '386'
+      run: go test -vet=off ./...
+
+    - name: Test SIMD portable fallback
+      if: matrix.go-version == 'stable'
+      run: GODEBUG=simd=0 go test -vet=off ./internal/lines
+
+    - name: Test AMD64 SIMD ISA fallbacks
+      if: runner.arch == 'X64' && matrix.go-version == 'stable'
+      run: |
+        GODEBUG=cpu.avx512=off go test -vet=off ./internal/lines
+        GODEBUG=cpu.avx2=off go test -vet=off ./internal/lines
+
+    - name: Test internal/eval
+      working-directory: internal/eval
+      run: go test -race -v ./...
+
+  validate:
+    name: validate (${{ matrix.os }})
+    strategy:
+      matrix:
+        # Linux has GNU patch, macOS has BSD patch.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: 'go.mod'
+
+    - name: Validate unified diffs with patch and git
+      run: go test -vet=off ./textdiff ./internal/cmd/gitdiff -validate
+
+  wasm:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version: stable
+
+    - name: Build and Test (js/wasm)
+      run: |
+        env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
+          GOOS=js GOARCH=wasm GOTOOLCHAIN=local \
+          go build ./...
+        env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
+          GOOS=js GOARCH=wasm GOTOOLCHAIN=local \
+          go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" \
+          . ./textdiff ./textdiff/color ./internal/bitset ./internal/block \
+          ./internal/blockmatch ./internal/config ./internal/fuzzprog \
+          ./internal/impl ./internal/indentheuristic ./internal/lines \
+          ./internal/mem ./internal/parallel ./internal/pool ./internal/rvecs
 
   lint:
     runs-on: ubuntu-latest
