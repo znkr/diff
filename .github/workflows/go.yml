@@ -38,7 +38,54 @@ jobs:
       run: go vet ./...
 
     - name: Test
-      run: go test -v -vet=off ./...
+      run: go test -race -v -vet=off ./...
+
+    - name: Test internal/eval
+      working-directory: internal/eval
+      run: go test -race -v ./...
+
+  validate:
+    name: validate (${{ matrix.os }})
+    strategy:
+      matrix:
+        # Linux has GNU patch, macOS has BSD patch.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: 'go.mod'
+
+    - name: Validate unified diffs with patch and git
+      run: go test -vet=off ./textdiff ./internal/cmd/gitdiff -validate
+
+  wasm:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version: stable
+
+    - name: Build and Test (js/wasm)
+      run: |
+        env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
+          GOOS=js GOARCH=wasm GOTOOLCHAIN=local \
+          go build ./...
+        env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
+          GOOS=js GOARCH=wasm GOTOOLCHAIN=local \
+          go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" \
+          . ./textdiff ./internal/bitset ./internal/block ./internal/blockmatch \
+          ./internal/config ./internal/fuzzprog ./internal/impl \
+          ./internal/indentheuristic ./internal/lines ./internal/mem \
+          ./internal/pool ./internal/rvecs
 
   lint:
     runs-on: ubuntu-latest
