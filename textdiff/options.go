@@ -72,7 +72,8 @@ func UnifiedHeader(x, y string) Option {
 // TerminalColors uses ANSI escape codes to color the output of [Unified].
 //
 // By default, the colors try to emulate git's color scheme, but the colors can
-// be overridden using [color.Option].
+// be overridden using [color.Option]. Passing TerminalColors more than once
+// replaces the previous color configuration.
 //
 // Note: Using TerminalColors will output ANSI escape quotes unconditionally.
 // It's the callers responsibility to make sure it's only used in contexts that
@@ -92,6 +93,9 @@ func TerminalColors(opts ...color.Option) Option {
 			Insert:     "\033[32m", // Green
 		}
 		for _, opt := range opts {
+			if opt == nil {
+				continue
+			}
 			opt(&u.Color)
 		}
 		return config.TerminalColors

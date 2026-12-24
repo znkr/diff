@@ -394,20 +394,19 @@ to create a
 new hunk
 `,
 			opts: []diff.Option{TerminalColors()},
-			want: "\x1b[36m" + `@@ -1,9 +1,8 @@` + "\x1b[m" + `
-` + "\x1b[32m" + `+this is a new paragraph
-+that is inserted at the top
-+
-` + "\x1b[m" + ` this paragraph
- stays but is
- not long enough
- to create a
- new hunk
-` + "\x1b[m\x1b[31m" + `-
--this paragraph
--is going to be
--removed
-` + "\x1b[m",
+			want: "\x1b[36m@@ -1,9 +1,8 @@\x1b[m\n" +
+				"\x1b[32m+this is a new paragraph\x1b[m\n" +
+				"\x1b[32m+that is inserted at the top\x1b[m\n" +
+				"\x1b[32m+\x1b[m\n" +
+				" this paragraph\n" +
+				" stays but is\n" +
+				" not long enough\n" +
+				" to create a\n" +
+				" new hunk\n" +
+				"\x1b[31m-\x1b[m\n" +
+				"\x1b[31m-this paragraph\x1b[m\n" +
+				"\x1b[31m-is going to be\x1b[m\n" +
+				"\x1b[31m-removed\x1b[m\n",
 		},
 		{
 			name: "custom-colors",
@@ -436,20 +435,37 @@ new hunk
 				color.Deletes(34),     // Blue
 				color.Inserts(35),     // Magenta
 			)},
-			want: "\x1b[33m" + `@@ -1,9 +1,8 @@` + "\x1b[m" + `
-` + "\x1b[35m" + `+this is a new paragraph
-+that is inserted at the top
-+
-` + "\x1b[m\x1b[1;33m" + ` this paragraph
- stays but is
- not long enough
- to create a
- new hunk
-` + "\x1b[m\x1b[34m" + `-
--this paragraph
--is going to be
--removed
-` + "\x1b[m",
+			want: "\x1b[33m@@ -1,9 +1,8 @@\x1b[m\n" +
+				"\x1b[35m+this is a new paragraph\x1b[m\n" +
+				"\x1b[35m+that is inserted at the top\x1b[m\n" +
+				"\x1b[35m+\x1b[m\n" +
+				"\x1b[1;33m this paragraph\x1b[m\n" +
+				"\x1b[1;33m stays but is\x1b[m\n" +
+				"\x1b[1;33m not long enough\x1b[m\n" +
+				"\x1b[1;33m to create a\x1b[m\n" +
+				"\x1b[1;33m new hunk\x1b[m\n" +
+				"\x1b[34m-\x1b[m\n" +
+				"\x1b[34m-this paragraph\x1b[m\n" +
+				"\x1b[34m-is going to be\x1b[m\n" +
+				"\x1b[34m-removed\x1b[m\n",
+		},
+		{
+			name: "colors-empty-params-disable",
+			x:    "old\n",
+			y:    "new\n",
+			opts: []diff.Option{TerminalColors(color.Deletes(), color.HunkHeaders())},
+			want: "@@ -1 +1 @@\n" +
+				"-old\n" +
+				"\x1b[32m+new\x1b[m\n",
+		},
+		{
+			name: "colors-missing-newline",
+			x:    "old",
+			y:    "new",
+			opts: []diff.Option{TerminalColors()},
+			want: "\x1b[36m@@ -1 +1 @@\x1b[m\n" +
+				"\x1b[31m-old\x1b[m\n\\ No newline at end of file\n" +
+				"\x1b[32m+new\x1b[m\n\\ No newline at end of file\n",
 		},
 	}
 
@@ -620,48 +636,44 @@ func TestUnifiedHeader(t *testing.T) {
 			x:    "a\n",
 			y:    "b\n",
 			opts: []diff.Option{UnifiedHeader("x.txt", "y.txt"), TerminalColors()},
-			want: "\x1b[1m" + `--- x.txt` + "\x1b[m" + `
-` + "\x1b[1m" + `+++ y.txt` + "\x1b[m" + `
-` + "\x1b[36m" + `@@ -1 +1 @@` + "\x1b[m" + `
-` + "\x1b[31m" + `-a
-` + "\x1b[m\x1b[32m" + `+b
-` + "\x1b[m",
+			want: "\x1b[1m--- x.txt\x1b[m\n" +
+				"\x1b[1m+++ y.txt\x1b[m\n" +
+				"\x1b[36m@@ -1 +1 @@\x1b[m\n" +
+				"\x1b[31m-a\x1b[m\n" +
+				"\x1b[32m+b\x1b[m\n",
 		},
 		{
 			name: "colors-custom",
 			x:    "a\n",
 			y:    "b\n",
 			opts: []diff.Option{UnifiedHeader("x.txt", "y.txt"), TerminalColors(color.FileHeaders(33))},
-			want: "\x1b[33m" + `--- x.txt` + "\x1b[m" + `
-` + "\x1b[33m" + `+++ y.txt` + "\x1b[m" + `
-` + "\x1b[36m" + `@@ -1 +1 @@` + "\x1b[m" + `
-` + "\x1b[31m" + `-a
-` + "\x1b[m\x1b[32m" + `+b
-` + "\x1b[m",
+			want: "\x1b[33m--- x.txt\x1b[m\n" +
+				"\x1b[33m+++ y.txt\x1b[m\n" +
+				"\x1b[36m@@ -1 +1 @@\x1b[m\n" +
+				"\x1b[31m-a\x1b[m\n" +
+				"\x1b[32m+b\x1b[m\n",
 		},
 		{
 			name: "colors-space",
 			x:    "a\n",
 			y:    "b\n",
 			opts: []diff.Option{UnifiedHeader("x y.txt", "y y.txt"), TerminalColors()},
-			want: "\x1b[1m" + `--- x y.txt` + "\x1b[m\t" + `
-` + "\x1b[1m" + `+++ y y.txt` + "\x1b[m\t" + `
-` + "\x1b[36m" + `@@ -1 +1 @@` + "\x1b[m" + `
-` + "\x1b[31m" + `-a
-` + "\x1b[m\x1b[32m" + `+b
-` + "\x1b[m",
+			want: "\x1b[1m--- x y.txt\x1b[m\t\n" +
+				"\x1b[1m+++ y y.txt\x1b[m\t\n" +
+				"\x1b[36m@@ -1 +1 @@\x1b[m\n" +
+				"\x1b[31m-a\x1b[m\n" +
+				"\x1b[32m+b\x1b[m\n",
 		},
 		{
 			name: "colors-before-labels",
 			x:    "a\n",
 			y:    "b\n",
 			opts: []diff.Option{TerminalColors(), UnifiedHeader("x.txt", "y.txt")},
-			want: "\x1b[1m" + `--- x.txt` + "\x1b[m" + `
-` + "\x1b[1m" + `+++ y.txt` + "\x1b[m" + `
-` + "\x1b[36m" + `@@ -1 +1 @@` + "\x1b[m" + `
-` + "\x1b[31m" + `-a
-` + "\x1b[m\x1b[32m" + `+b
-` + "\x1b[m",
+			want: "\x1b[1m--- x.txt\x1b[m\n" +
+				"\x1b[1m+++ y.txt\x1b[m\n" +
+				"\x1b[36m@@ -1 +1 @@\x1b[m\n" +
+				"\x1b[31m-a\x1b[m\n" +
+				"\x1b[32m+b\x1b[m\n",
 		},
 	}
 	for _, tt := range tests {

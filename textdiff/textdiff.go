@@ -275,68 +275,106 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 	}
 	colors := unified.Color
 
-	// Precompute output buffer size.
-	n := 0
 	var lx, ly fileLabel
 	if unified.HasHeader {
 		lx, ly = scanLabel(unified.HeaderX), scanLabel(unified.HeaderY)
-		n += 2 * (len("--- \n") + len(colors.FileHeader) + len(colors.Reset))
-		n += lx.size + ly.size
 	}
-	for _, h := range hs {
-		n += len("@@ - + @@\n")
-		n += rangeLen(h.X0, h.X1) + rangeLen(h.Y0, h.Y1)
-		n += len(colors.HunkHeader) + len(colors.Reset)
-		for c := rvecs.NewCursor(h.Block); c.Step(rx, ry); {
-			if c.S0 < c.S1 {
-				n += len(colors.Delete) + len(colors.Reset) + (c.S1 - c.S0) + xlines.Size(c.S0, c.S1)
-			}
-			if c.T0 < c.T1 {
-				n += len(colors.Insert) + len(colors.Reset) + (c.T1 - c.T0) + ylines.Size(c.T0, c.T1)
-			}
-			if c.MK > 0 {
-				n += len(colors.Match) + len(colors.Reset) + c.MK + xlines.Size(c.MS, c.MS+c.MK)
-			}
+	colorLen := func(c string) int {
+		if c == "" {
+			return 0
 		}
-		if n >= flushAt {
-			break
-		}
+		return len(c) + len(colors.Reset)
 	}
-	if n < flushAt {
-		last := hs[len(hs)-1]
-		if xMissingNewline && last.X1 == xlines.Len() {
-			n += len(missingNewline)
+
+	// Precompute output buffer size when dst does not already have room for a
+	// full flush chunk (e.g., Unified and AppendUnified). Accumulate in uint64
+	// so large colored diffs on 32-bit platforms cannot overflow signed int.
+	b := dst
+	if cap(dst)-len(dst) < flushAt {
+		var n uint64
+		flushLim := uint64(flushAt)
+		if unified.HasHeader {
+			n += 2*uint64(len("--- \n")+colorLen(colors.FileHeader)) + uint64(lx.size) + uint64(ly.size)
 		}
-		if yMissingNewline && last.Y1 == ylines.Len() {
-			n += len(missingNewline)
+		hunkColorLen := uint64(colorLen(colors.HunkHeader))
+		delColorLen := uint64(colorLen(colors.Delete))
+		insColorLen := uint64(colorLen(colors.Insert))
+		matchColorLen := uint64(colorLen(colors.Match))
+		for _, h := range hs {
+			n += uint64(len("@@ - + @@\n")+rangeLen(h.X0, h.X1)+rangeLen(h.Y0, h.Y1)) + hunkColorLen
+			for c := rvecs.NewCursor(h.Block); c.Step(rx, ry); {
+				if c.S0 < c.S1 {
+					n += uint64(c.S1-c.S0)*(1+delColorLen) + uint64(xlines.Size(c.S0, c.S1))
+				}
+				if c.T0 < c.T1 {
+					n += uint64(c.T1-c.T0)*(1+insColorLen) + uint64(ylines.Size(c.T0, c.T1))
+				}
+				if c.MK > 0 {
+					n += uint64(c.MK)*(1+matchColorLen) + uint64(xlines.Size(c.MS, c.MS+c.MK))
+				}
+			}
+			if n >= flushLim {
+				break
+			}
 		}
+		if n < flushLim {
+			last := hs[len(hs)-1]
+			if xMissingNewline && last.X1 == xlines.Len() {
+				n += uint64(len(missingNewline))
+			}
+			if yMissingNewline && last.Y1 == ylines.Len() {
+				n += uint64(len(missingNewline))
+			}
+		}
+		b = slices.Grow(dst, int(min(n, flushLim)))
 	}
 
 	// Format output.
-	b := slices.Grow(dst, min(n, flushAt))
 	if unified.HasHeader {
 		b = appendFileHeader(b, "--- ", lx, colors)
 		b = appendFileHeader(b, "+++ ", ly, colors)
 	}
 	appendRun := func(b []byte, prefix byte, l *lines.Lines, s, e int, color string, missingNL bool) ([]byte, error) {
-		b = append(b, color...)
 		src, offs := l.Offsets(s, e)
 		start := offs[0]
-		for _, next := range offs[1:] {
-			b = append(b, prefix)
-			b = append(b, src[start:next]...)
-			start = next
-			if len(b) >= flushAt {
-				var err error
-				if b, err = flush(w, b); err != nil {
-					return b, err
+		if color == "" {
+			for _, next := range offs[1:] {
+				b = append(b, prefix)
+				b = append(b, src[start:next]...)
+				start = next
+				if len(b) >= flushAt {
+					var err error
+					if b, err = flush(w, b); err != nil {
+						return b, err
+					}
+				}
+			}
+		} else {
+			for _, next := range offs[1:] {
+				line := src[start:next]
+				start = next
+				b = append(b, color...)
+				b = append(b, prefix)
+				if len(line) > 0 && line[len(line)-1] == '\n' {
+					b = append(b, line[:len(line)-1]...)
+					b = append(b, colors.Reset...)
+					b = append(b, '\n')
+				} else {
+					b = append(b, line...)
+					b = append(b, colors.Reset...)
+				}
+				if len(b) >= flushAt {
+					var err error
+					if b, err = flush(w, b); err != nil {
+						return b, err
+					}
 				}
 			}
 		}
 		if missingNL && e == l.Len() {
 			b = append(b, missingNewline...)
 		}
-		return append(b, colors.Reset...), nil
+		return b, nil
 	}
 	var err error
 	for _, h := range hs {
@@ -346,7 +384,9 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 		b = append(b, " +"...)
 		b = appendRange(b, h.Y0, h.Y1)
 		b = append(b, " @@"...)
-		b = append(b, colors.Reset...)
+		if colors.HunkHeader != "" {
+			b = append(b, colors.Reset...)
+		}
 		b = append(b, '\n')
 		for c := rvecs.NewCursor(h.Block); c.Step(rx, ry); {
 			if c.S0 < c.S1 {
@@ -416,7 +456,9 @@ func appendFileHeader(b []byte, prefix string, l fileLabel, colors config.ColorC
 	} else {
 		b = append(b, l.text...)
 	}
-	b = append(b, colors.Reset...)
+	if colors.FileHeader != "" {
+		b = append(b, colors.Reset...)
+	}
 	if l.tab {
 		// Like git, write the tab after the reset.
 		b = append(b, '\t')

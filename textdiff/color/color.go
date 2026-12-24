@@ -1,12 +1,27 @@
-// Package color provides configuration for coloring for unified diffs using
-// ANSI escape sequences.
+// Copyright 2025 Florian Zenker (flo@znkr.io)
 //
-// Specifying colors uses [Select Graphic Rendition parameters]. For example the
-// code below, presents the hunk header in bold yellow:
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package color provides configuration for coloring unified diffs using ANSI
+// escape sequences.
+//
+// Specifying colors uses [Select Graphic Rendition parameters]. For example,
+// the code below presents the hunk header in bold yellow:
 //
 //	HunkHeaders(1, 33)
 //
-// This is equivalent to the following raw ANSI sequence: \033[1;33m.
+// This is equivalent to the following raw ANSI sequence: \033[1;33m. Passing
+// no parameters disables coloring for that category.
 //
 // It's the responsibility of the caller to ensure that the parameters are
 // correct and supported by the underlying terminal.
@@ -16,14 +31,13 @@
 package color
 
 import (
-	"fmt"
-	"strings"
+	"strconv"
 
 	"znkr.io/diff/internal/config"
 )
 
-// A Option makes it possible to configure custom colors in
-// [textdiff.TerminalColors].
+// An Option configures custom colors in [textdiff.TerminalColors]. If an option
+// for the same category is provided multiple times, the last one wins.
 //
 // [textdiff.TerminalColors]:
 // https://pkg.go.dev/znkr.io/diff/textdiff#TerminalColors
@@ -74,14 +88,17 @@ func Inserts(params ...int) Option {
 }
 
 func format(params []int) string {
-	var sb strings.Builder
-	sb.WriteString("\033[")
+	if len(params) == 0 {
+		return ""
+	}
+	var buf [32]byte
+	b := append(buf[:0], "\033["...)
 	for i, v := range params {
 		if i > 0 {
-			sb.WriteRune(';')
+			b = append(b, ';')
 		}
-		fmt.Fprint(&sb, v)
+		b = strconv.AppendInt(b, int64(v), 10)
 	}
-	sb.WriteRune('m')
-	return sb.String()
+	b = append(b, 'm')
+	return string(b)
 }
