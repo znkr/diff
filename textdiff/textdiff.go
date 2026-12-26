@@ -233,7 +233,7 @@ func AppendUnified[T string | []byte](dst []byte, x, y T, opts ...Option) []byte
 // WriteUnified is [Unified], but it writes the output to w. It buffers the
 // output and writes it in chunks of about 32 KiB, so w doesn't need to be
 // buffered. If x and y are identical, it doesn't write anything. It stops at
-// the first error from w and returns it.
+// the first error from w and returns it. WriteUnified panics if w is nil.
 //
 // The following options are supported: [diff.Context], [diff.Minimal],
 // [IndentHeuristic], [TerminalColors], [UnifiedHeader]
@@ -241,6 +241,9 @@ func AppendUnified[T string | []byte](dst []byte, x, y T, opts ...Option) []byte
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func WriteUnified[T string | []byte](w io.Writer, x, y T, opts ...Option) error {
+	if w == nil {
+		panic("textdiff: nil writer")
+	}
 	buf := pool.Bytes.GetUncleared(flushSize)
 	out := buf[:0]
 	// An io.Writer must not retain the slice it's given, so the buffer can go

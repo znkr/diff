@@ -192,6 +192,25 @@ func TestWriteUnifiedStopsAtError(t *testing.T) {
 	}
 }
 
+func TestWriteUnifiedNilWriterPanics(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		x, y string
+	}{
+		{"identical", "a\n", "a\n"},
+		{"different", "a\n", "b\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("WriteUnified(nil, ...) did not panic")
+				}
+			}()
+			_ = WriteUnified(nil, tc.x, tc.y)
+		})
+	}
+}
+
 // chunkWriter records the size of every write.
 type chunkWriter struct {
 	buf    bytes.Buffer

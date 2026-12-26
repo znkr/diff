@@ -26,8 +26,7 @@
 // It's the responsibility of the caller to ensure that the parameters are
 // correct and supported by the underlying terminal.
 //
-// [Select Graphic Rendition parameters]:
-// https://en.wikipedia.org/wiki/ANSI_escape_code#SGR
+// [Select Graphic Rendition parameters]: https://en.wikipedia.org/wiki/ANSI_escape_code#SGR
 package color
 
 import (
@@ -39,15 +38,13 @@ import (
 // An Option configures custom colors in [textdiff.TerminalColors]. If an option
 // for the same category is provided multiple times, the last one wins.
 //
-// [textdiff.TerminalColors]:
-// https://pkg.go.dev/znkr.io/diff/textdiff#TerminalColors
+// [textdiff.TerminalColors]: https://pkg.go.dev/znkr.io/diff/textdiff#TerminalColors
 type Option func(*config.ColorConfig)
 
 // FileHeaders colors the file header, the "--- " and "+++ " lines written with
 // [textdiff.UnifiedHeader].
 //
-// [textdiff.UnifiedHeader]:
-// https://pkg.go.dev/znkr.io/diff/textdiff#UnifiedHeader
+// [textdiff.UnifiedHeader]: https://pkg.go.dev/znkr.io/diff/textdiff#UnifiedHeader
 func FileHeaders(params ...int) Option {
 	code := format(params)
 	return func(cc *config.ColorConfig) {
