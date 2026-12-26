@@ -12,39 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package indentheuristic is an implementation of the indentation heuristic by
-// Michael Haggerty (https://github.com/mhagger/diff-slider-tools).
-//
-// The idea behind the heuristic is that, since there's usually not a single
-// solution, we can locally vary the solution we found to improve the
-// aesthetics. We can vary the solution around the following degrees of freedom:
-//
-//	a. A deletion of a line X, followed by an insertion of line Y is the same as
-//	   an insertion of line Y followed by a deletion of line X.
-//	b. A deletion of a line X, followed by zero or more deletions, followed by a
-//	   match Y with X == Y allows us to swap the deletion and the match. The
-//	   same is true for insertions. The same is true the other way around (match
-//	   of line X, followed by zero or more deletions, followed by a deletion of
-//	   line Y with X == Y).
-//
-// The heuristics use these degrees of freedom to achieve the following goals:
-//
-//  1. Group deletions and insertions using (a) (we do this implicitly by how we
-//     construct the diff from the result slices).
-//  2. Make deletion and insertion groups as large as possible by merging
-//     adjacent groups using (b).
-//  3. If possible align deletions and insertions such that deletions are
-//     followed by insertions without a matching line in between using (b).
-//  4. If it's not possible to align deletions and insertions, shift beginnings
-//     and ends of deletions / insertion groups to a line that has significance
-//     to humans based on indentation at the line and around the line.
-//
-// The most intricate piece of these heuristics are in (4) which is based on
-// human rated diffs.
 package indentheuristic
 
 import (
-	"cmp"
+	"math"
 
 	"znkr.io/diff/internal/lines"
 	"znkr.io/diff/internal/mem"
@@ -54,52 +25,17 @@ import (
 // Never move a group more than this many lines.
 const maxSliding = 100
 
-// We don't care if a line is indented more than this and clamp the value to
-// maxIndent. That way, we don't overflow an int and avoid unnecessary work on
-// input that's not human readable text.
+// Clamp indentation to maxIndent to bound work and prevent integer overflow on
+// non-human-readable inputs.
 const maxIndent = 200
 
-// Don't consider more than this number of consecutive blank lines. This is to
-// bound the work and avoid integer overflows.
+// Bound consecutive blank-line scans to stay O(1).
 const maxBlanks = 20
 
-// No no-blank lines before the split
-const startOfFilePenalty = 1
+// Cap structural nesting scan windows so pathological giant hunks stay O(1).
+const maxNestingWindow = 1024
 
-// No non-blank lines after the split
-const endOfFilePenalty = 21
-
-// Weight for number of blank lines around the split
-const totalBlankWeight = -30
-
-// Weight for number of blank lines after the split
-const postBlankWeight = 6
-
-// Indented more than predecessor
-const relativeIndentPenalty = -4
-
-// Indented more than predecessor, with blank lines
-const relativeIndentWithBlankPenalty = 10
-
-// Indented less than predecessor
-const relativeOutdentPenalty = 24
-
-// Indented less than predecessor, with blank lines
-const relativeOutdentWithBlankPenalty = 17
-
-// Indented less than predecessor but not less than successor
-const relativeDedentPenalty = 23
-
-// Indented less than predecessor but not less than successor, with blank lines
-const relativeDedentWithBlankPenalty = 17
-
-// We only consider whether the sum of the effective indents for splits are less
-// than (-1), equal to (0), or greater than (+1) each other. The resulting value
-// is multiplied by the following weight and combined with the penalty to
-// determine the better of two scores.
-const indentWeight = 60
-
-// Apply applies the indent heuristics to rx and ry.
+// Apply applies the indent heuristic to rx and ry in place.
 func Apply(x, y *lines.Lines, rx, ry rvecs.Vec) {
 	if rx.NextSet(0) < rx.Len() {
 		apply0(x, y, rx, ry) // for deletions
@@ -109,9 +45,18 @@ func Apply(x, y *lines.Lines, rx, ry rvecs.Vec) {
 	}
 }
 
-// apply0 applies the indentation heuristics to r.
-func apply0(lines, lineso *lines.Lines, r, ro rvecs.Vec) {
-	s, so := newScanner(lines, r), newScanner(lineso, ro)
+// apply0 applies the heuristic to r (either deletions or insertions).
+func apply0(l, lo *lines.Lines, r, ro rvecs.Vec) {
+	var sc *sliderScratch
+	defer func() {
+		if sc != nil {
+			// Clear unsafe string references before returning to pool.
+			clear(sc.meta)
+			scratchPool.Put(sc)
+		}
+	}()
+
+	s, so := newScanner(l, r), newScanner(lo, ro)
 	for s.nextGroup() {
 		if !so.nextGroup() {
 			panic("scanner sync broken")
@@ -119,8 +64,7 @@ func apply0(lines, lineso *lines.Lines, r, ro rvecs.Vec) {
 
 		if s.groupLen() == 0 {
 			if so.groupLen() == 0 {
-				// Skip the lines that are unchanged in both inputs. Each of
-				// them is an empty group in both scanners.
+				// Skip lines unchanged in both inputs.
 				n := min(s.r.NextSet(s.end+1)-s.end, so.r.NextSet(so.end+1)-so.end) - 1
 				s.start, s.end = s.start+n, s.end+n
 				so.start, so.end = so.start+n, so.end+n
@@ -160,9 +104,9 @@ func apply0(lines, lineso *lines.Lines, r, ro rvecs.Vec) {
 
 		switch {
 		case minEnd == s.end:
-			// no shifting possible
+			// No shifting possible.
 		case matchingEnd != -1:
-			// found a matching group, align with it
+			// Found a matching group, align with it.
 			for so.groupLen() == 0 {
 				if !s.slideGroupUp() {
 					panic("match disappeared")
@@ -172,22 +116,13 @@ func apply0(lines, lineso *lines.Lines, r, ro rvecs.Vec) {
 				}
 			}
 		default:
-			// The group can be shifted around somewhat, we can use the possible
-			// shift range to apply heuristics that make the diff easier to
-			// read. Right now, the group is shifted to its lowest position, so
-			// we only have to consider upward shifts.
-
-			bestShift := -1
-			var bestScore shiftScore
-			for shift := max(minEnd, s.end-grpLen-1, s.end-maxSliding); shift <= s.end; shift++ {
-				score := shiftScore{}
-				score.add(measureShift(lines, shift))
-				score.add(measureShift(lines, shift-grpLen))
-				if bestShift == -1 || score.cmp(bestScore) <= 0 {
-					bestShift = shift
-					bestScore = score
-				}
+			// Ambiguous slider: lazily borrow pooled scratch once per file and
+			// score all valid shift positions in fixed-point int32 arithmetic.
+			if sc == nil {
+				sc = scratchPool.Get().(*sliderScratch)
 			}
+			minCand := max(minEnd, s.end-grpLen-1, s.end-maxSliding)
+			bestShift := chooseBestShiftLines(sc, l, minCand, s.end, grpLen, &defaultCloserModel, &defaultSliderModel)
 
 			for s.end > bestShift {
 				if !s.slideGroupUp() {
@@ -206,41 +141,32 @@ func apply0(lines, lineso *lines.Lines, r, ro rvecs.Vec) {
 }
 
 type scanner struct {
-	// First changed line of the current group if non-empty, or unchanged line
-	// if empty.
 	start int
-	// First unchanged line after the group. For an empty group, start == end.
 	end   int
 	lines *lines.Lines
 	r     rvecs.Vec
 }
 
-func newScanner(lines *lines.Lines, r rvecs.Vec) scanner {
+func newScanner(l *lines.Lines, r rvecs.Vec) scanner {
 	return scanner{
 		start: -1,
 		end:   -1,
-		lines: lines,
+		lines: l,
 		r:     r,
 	}
 }
 
-// groupLen returns the length of the current group.
 func (s *scanner) groupLen() int { return s.end - s.start }
 
-// nextGroup moves s to the nextGroup (possibly empty) group and returns true.
-// Returns false if the end is reached.
 func (s *scanner) nextGroup() bool {
 	if s.end == s.r.Len()-1 {
 		return false
 	}
 	s.start, s.end = s.end+1, s.end+1
-	// The last element is unchanged, so NextClear stops at or before it.
 	s.end = s.r.NextClear(s.end)
 	return true
 }
 
-// prevGroup moves g to the previous (possibly empty) group and reports whether
-// a previous group existed (false when already at the beginning).
 func (s *scanner) prevGroup() bool {
 	if s.start == 0 {
 		return false
@@ -250,9 +176,6 @@ func (s *scanner) prevGroup() bool {
 	return true
 }
 
-// slideGroupDown tries to slide g down by one. If the slide down connects g
-// with another group below it, it merges the two groups. Reports whether
-// sliding down was possible.
 func (s *scanner) slideGroupDown() bool {
 	if s.end < s.r.Len()-1 && s.lines.Line(s.start) == s.lines.Line(s.end) {
 		s.r.Clear(s.start)
@@ -261,14 +184,10 @@ func (s *scanner) slideGroupDown() bool {
 		s.end++
 		s.end = s.r.NextClear(s.end)
 		return true
-	} else {
-		return false
 	}
+	return false
 }
 
-// slideGroupUp tries to slide g up by one. If the slide up connects g with
-// another group above it, it merges the two groups. Returns true if sliding up
-// was possible and false if the group could not be slid up.
 func (s *scanner) slideGroupUp() bool {
 	if s.start > 0 && s.lines.Line(s.start-1) == s.lines.Line(s.end-1) {
 		s.r.Set(s.start - 1)
@@ -276,59 +195,20 @@ func (s *scanner) slideGroupUp() bool {
 		s.end--
 		s.start = s.r.PrevClear(s.start-2) + 1
 		return true
-	} else {
-		return false
 	}
+	return false
 }
 
-type measure struct {
-	endOfFile  bool
+type splitMeasure struct {
+	sof        bool
+	eof        bool
 	indent     int
 	preBlank   int
 	preIndent  int
 	postBlank  int
+	postB      int
 	postIndent int
-}
-
-func measureShift(lines *lines.Lines, shift int) measure {
-	m := measure{}
-	if shift >= lines.Len() {
-		m.endOfFile = true
-		m.indent = -1
-	} else {
-		m.indent = getIndent(lines.Line(shift))
-	}
-
-	m.preIndent = -1
-	for i := shift - 1; i >= 0; i-- {
-		m.preIndent = getIndent(lines.Line(i))
-		if m.preIndent != -1 {
-			break
-		}
-		m.preBlank++
-		if m.preBlank == maxBlanks {
-			m.preIndent = 0
-			break
-		}
-	}
-
-	m.postIndent = -1
-	// shiftScore.add only consults postBlank/postIndent when m.indent == -1
-	// (blank/EOF line) or when 0 <= m.indent < m.preIndent (outdent/dedent).
-	if m.indent == -1 || (m.preIndent != -1 && m.indent < m.preIndent) {
-		for i := shift + 1; i < lines.Len(); i++ {
-			m.postIndent = getIndent(lines.Line(i))
-			if m.postIndent != -1 {
-				break
-			}
-			m.postBlank++
-			if m.postBlank == maxBlanks {
-				m.postIndent = 0
-				break
-			}
-		}
-	}
-	return m
+	effIndent  int
 }
 
 func getIndent(line mem.UnsafeString) int {
@@ -339,8 +219,7 @@ func getIndent(line mem.UnsafeString) int {
 			indent++
 		case '\t':
 			indent += 8 - indent%8
-		case '\n', '\r':
-			// Ignore line endings (matching Git's XDL_ISSPACE).
+		case '\n', '\r', '\f', '\v':
 		default:
 			return indent
 		}
@@ -351,71 +230,406 @@ func getIndent(line mem.UnsafeString) int {
 	return -1 // only whitespace
 }
 
-type shiftScore struct {
-	effectiveIndent int // smaller is better
-	penalty         int // smaller is better
+func clampIdx(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
-func (s *shiftScore) add(m measure) {
-	if m.preIndent == -1 && m.preBlank == 0 {
-		s.penalty += startOfFilePenalty
-	}
-	if m.endOfFile {
-		s.penalty += endOfFilePenalty
-	}
-
-	postBlank := 0
-	if m.indent == -1 {
-		postBlank = 1 + m.postBlank
-	}
-	totalBlank := m.preBlank + postBlank
-
-	// Penalties based on nearby blank lines
-	s.penalty += totalBlankWeight * totalBlank
-	s.penalty += postBlankWeight * postBlank
-
-	indent := m.indent
-	if indent == -1 {
-		indent = m.postIndent
-	}
-
-	s.effectiveIndent += indent
-
-	if indent == -1 || m.preIndent == -1 {
-		// No additional adjustment needed.
-	} else if indent > m.preIndent {
-		// The line is indented more than its predecessors.
-		if totalBlank != 0 {
-			s.penalty += relativeIndentWithBlankPenalty
-		} else {
-			s.penalty += relativeIndentPenalty
+// measureSplitCached computes whitespace geometry at boundary `split`,
+// consulting precomputed meta[i-scanStart].indent whenever i lies inside
+// [scanStart, scanEnd) to avoid redundant byte scanning.
+func measureSplitCached(
+	nLines int,
+	windowStart int,
+	fileLen int,
+	scanStart, scanEnd int,
+	meta []lineMeta,
+	fallbackIndent func(int) int,
+	split int,
+) splitMeasure {
+	indentAt := func(i int) int {
+		if meta != nil && i >= scanStart && i < scanEnd {
+			return int(meta[i-scanStart].indent)
 		}
-	} else if indent == m.preIndent {
-		// Same indentation as previous line, no adjustments need.
+		return fallbackIndent(i)
+	}
+
+	var m splitMeasure
+	if split >= nLines {
+		m.eof = windowStart+nLines >= fileLen
+		m.indent = -1
 	} else {
-		// Line is indented less than its predecessor. It could be the block
-		// terminator of the previous block, but it could also be the start of a
-		// new block (e.g., an "else" block, or maybe the previous block didn't
-		// have a block terminator). Try to distinguish those cases based on
-		// what comes next.
-		if m.postIndent != -1 && m.postIndent > indent {
-			// The following line is indented more. So it's likely that this
-			// line is the start of a block.
-			if totalBlank != 0 {
-				s.penalty += relativeOutdentWithBlankPenalty
-			} else {
-				s.penalty += relativeOutdentPenalty
-			}
+		m.indent = indentAt(split)
+	}
+
+	m.preIndent = -1
+	for i := split - 1; i >= 0; i-- {
+		ind := indentAt(i)
+		if ind != -1 {
+			m.preIndent = ind
+			break
+		}
+		m.preBlank++
+		if m.preBlank == maxBlanks {
+			m.preIndent = 0
+			break
+		}
+	}
+	if m.preIndent == -1 && windowStart > 0 && m.preBlank < maxBlanks {
+		m.preIndent = 0
+	}
+	if m.preIndent == -1 && m.preBlank == 0 && windowStart+split == 0 {
+		m.sof = true
+	}
+
+	m.postIndent = -1
+	for i := split + 1; i < nLines; i++ {
+		ind := indentAt(i)
+		if ind != -1 {
+			m.postIndent = ind
+			break
+		}
+		m.postBlank++
+		if m.postBlank == maxBlanks {
+			m.postIndent = 0
+			break
+		}
+	}
+	if m.postIndent == -1 && windowStart+nLines < fileLen && m.postBlank < maxBlanks {
+		m.postIndent = 0
+	}
+	if m.indent == -1 {
+		m.postB = 1 + m.postBlank
+		m.effIndent = m.postIndent
+	} else {
+		m.effIndent = m.indent
+	}
+	return m
+}
+
+// scoreAndExtractCandidates runs the unified O(W) nesting pass once over the
+// local window and computes the 22 fixed-point features for each candidate
+// shift in [minCand..maxCand]. When slider != nil it scores inline and returns
+// the winning shift; when dst != nil it stores the quantized features for
+// offline training.
+func scoreAndExtractCandidates(
+	sc *sliderScratch,
+	nLines int,
+	windowStart int,
+	fileLen int,
+	l *lines.Lines,
+	src []string,
+	minCand, maxCand, grpLen int,
+	closer *CloserModel,
+	slider *SliderModel,
+	dst [][NumSliderFeatures]int32,
+) int {
+	nCand := maxCand - minCand + 1
+	if nCand <= 0 {
+		return maxCand
+	}
+	sc.ensureCands(nCand)
+
+	// Run the unified O(W) structural stack once over the local window around
+	// the slider so both nesting features and measureSplitCached reuse meta.
+	scanStart := max(0, minCand-grpLen-32)
+	scanEnd := min(nLines, maxCand+8)
+	winLen := scanEnd - scanStart
+	hasNesting := winLen >= 2 && winLen <= maxNestingWindow
+
+	var meta []lineMeta
+	var delimStraddle, indentStraddle []int32
+	var isOpener, isExplicitClose []bool
+	if hasNesting {
+		sc.ensureWin(winLen)
+		meta = sc.meta
+		if l != nil {
+			fillMetaLines(meta, l, scanStart)
 		} else {
-			if totalBlank != 0 {
-				s.penalty += relativeDedentWithBlankPenalty
-			} else {
-				s.penalty += relativeDedentPenalty
+			for i := range winLen {
+				meta[i] = trimIndentLine(mem.UnsafeString(src[scanStart+i]))
+			}
+		}
+		sliderLo := max(0, minCand-grpLen-scanStart)
+		runNestingScratch(sc, closer, sliderLo, false)
+		delimStraddle = sc.delimStraddle
+		indentStraddle = sc.indentStraddle
+		isOpener = sc.isOpener
+		isExplicitClose = sc.isExplicitClose
+	}
+
+	fallbackIndent := func(i int) int {
+		if l != nil {
+			return getIndent(l.Line(i))
+		}
+		return getIndent(mem.UnsafeString(src[i]))
+	}
+	lineAt := func(i int) mem.UnsafeString {
+		if l != nil {
+			return l.Line(i)
+		}
+		return mem.UnsafeString(src[i])
+	}
+
+	topMeas := sc.topMeas
+	botMeas := sc.botMeas
+	cDel := sc.cDel
+	cInd := sc.cInd
+
+	minSumEff := math.MaxInt
+	var minDel, minInd int32 = math.MaxInt32, math.MaxInt32
+	for idx := range nCand {
+		shift := minCand + idx
+		tm := measureSplitCached(nLines, windowStart, fileLen, scanStart, scanEnd, meta, fallbackIndent, shift-grpLen)
+		bm := measureSplitCached(nLines, windowStart, fileLen, scanStart, scanEnd, meta, fallbackIndent, shift)
+		topMeas[idx] = tm
+		botMeas[idx] = bm
+		if s := tm.effIndent + bm.effIndent; s < minSumEff {
+			minSumEff = s
+		}
+		if hasNesting {
+			tOff := clampIdx(shift-grpLen-scanStart, 0, winLen)
+			bOff := clampIdx(shift-scanStart, 0, winLen)
+			cd := delimStraddle[tOff] + delimStraddle[bOff]
+			ci := indentStraddle[tOff] + indentStraddle[bOff]
+			cDel[idx] = cd
+			cInd[idx] = ci
+			if cd < minDel {
+				minDel = cd
+			}
+			if ci < minInd {
+				minInd = ci
 			}
 		}
 	}
+	if !hasNesting {
+		minDel, minInd = 0, 0
+	}
+
+	bestShift := minCand
+	var bestScore int64 = math.MaxInt64
+	var qf [NumSliderFeatures]int32
+
+	for idx := range nCand {
+		shift := minCand + idx
+		top := shift - grpLen
+		bot := shift
+		tm := topMeas[idx]
+		bm := botMeas[idx]
+		qf = [NumSliderFeatures]int32{}
+
+		sumEff := tm.effIndent + bm.effIndent
+		// min(sumEff-minSumEff, 32) / 8 * 200 == min(sumEff-minSumEff, 32) * 25.
+		qf[0] = int32(min(sumEff-minSumEff, 32) * 25)
+		if sumEff > minSumEff {
+			qf[1] = FeatureScale
+		}
+		if tm.effIndent >= 0 && bm.effIndent >= 0 {
+			diffEff := tm.effIndent - bm.effIndent
+			if diffEff < 0 {
+				diffEff = -diffEff
+			}
+			qf[2] = int32(min(diffEff, 32) * 25)
+		}
+		if tm.sof {
+			qf[3] = FeatureScale
+		}
+		if bm.eof {
+			qf[4] = FeatureScale
+		}
+
+		topPostB := tm.postB
+		botPostB := bm.postB
+		if bm.eof {
+			botPostB = 0
+		}
+		topTotB := tm.preBlank + topPostB
+		botTotB := bm.preBlank + botPostB
+		qf[5] = int32(min(topTotB+botTotB, 10) * FeatureScale)
+		if topTotB > 0 && botTotB > 0 {
+			qf[6] = FeatureScale
+		}
+		qf[7] = int32(min(topPostB+botPostB, 10) * FeatureScale)
+		if top < nLines && tm.indent == -1 {
+			qf[8] = FeatureScale
+		}
+		if bot > 0 && bot-1 < nLines {
+			if hasNesting && bot-1 >= scanStart && bot-1 < scanEnd {
+				if meta[bot-1-scanStart].indent == -1 {
+					qf[9] = FeatureScale
+				}
+			} else if fallbackIndent(bot-1) == -1 {
+				qf[9] = FeatureScale
+			}
+		}
+
+		var relOut, relDed int32
+		if topTotB == 0 && tm.effIndent != -1 && tm.preIndent != -1 && tm.effIndent < tm.preIndent {
+			if tm.postIndent != -1 && tm.postIndent > tm.effIndent {
+				relOut++
+			} else {
+				relDed++
+			}
+		}
+		if botTotB == 0 && bm.effIndent != -1 && bm.preIndent != -1 && bm.effIndent < bm.preIndent {
+			if bm.postIndent != -1 && bm.postIndent > bm.effIndent {
+				relOut++
+			} else {
+				relDed++
+			}
+		}
+		qf[10] = relOut * FeatureScale
+		qf[11] = relDed * FeatureScale
+		if shift == maxCand {
+			qf[12] = FeatureScale
+		}
+
+		firstIdx, lastIdx := -1, -1
+		for k := top; k < bot && k < nLines && k < top+maxBlanks+2; k++ {
+			if hasNesting && k >= scanStart && k < scanEnd {
+				if meta[k-scanStart].indent >= 0 {
+					firstIdx = k
+					break
+				}
+			} else if fallbackIndent(k) >= 0 {
+				firstIdx = k
+				break
+			}
+		}
+		for k := min(bot, nLines) - 1; k >= top && k >= bot-(maxBlanks+2); k-- {
+			if hasNesting && k >= scanStart && k < scanEnd {
+				if meta[k-scanStart].indent >= 0 {
+					lastIdx = k
+					break
+				}
+			} else if fallbackIndent(k) >= 0 {
+				lastIdx = k
+				break
+			}
+		}
+		if firstIdx >= 0 {
+			var tr mem.UnsafeString
+			if hasNesting && firstIdx >= scanStart && firstIdx < scanEnd {
+				tr = meta[firstIdx-scanStart].trim
+			} else {
+				tr = trimSpaceUnsafe(lineAt(firstIdx))
+			}
+			if isPunctOnlyClose(tr) {
+				qf[13] = FeatureScale
+			}
+		}
+		if hasNesting {
+			qf[14] = min(cDel[idx]-minDel, 8) * FeatureScale
+			if cDel[idx] > minDel {
+				qf[15] = FeatureScale
+			}
+			qf[16] = min(cInd[idx]-minInd, 8) * FeatureScale
+			if cInd[idx] > minInd {
+				qf[17] = FeatureScale
+			}
+			if firstIdx >= scanStart && firstIdx < scanEnd {
+				wi := firstIdx - scanStart
+				if isExplicitClose[wi] {
+					qf[18] = FeatureScale
+				}
+				if isOpener[wi] {
+					qf[20] = FeatureScale
+				}
+			}
+			if lastIdx >= scanStart && lastIdx < scanEnd {
+				wi := lastIdx - scanStart
+				if isExplicitClose[wi] {
+					qf[19] = FeatureScale
+				}
+				if isOpener[wi] {
+					qf[21] = FeatureScale
+				}
+			}
+		}
+
+		if dst != nil {
+			dst[idx] = qf
+		}
+		if slider != nil {
+			var score int64
+			if slider == &defaultSliderModel {
+				score = scoreDefaultSlider(&qf)
+			} else {
+				score = slider.Score(&qf)
+			}
+			if score <= bestScore {
+				bestScore = score
+				bestShift = shift
+			}
+		}
+	}
+	return bestShift
 }
 
-func (s *shiftScore) cmp(t shiftScore) int {
-	return indentWeight*cmp.Compare(s.effectiveIndent, t.effectiveIndent) + s.penalty - t.penalty
+func chooseBestShiftLines(sc *sliderScratch, l *lines.Lines, minCand, maxCand, grpLen int, closer *CloserModel, slider *SliderModel) int {
+	if maxCand <= minCand {
+		return maxCand
+	}
+	return scoreAndExtractCandidates(sc, l.Len(), 0, l.Len(), l, nil, minCand, maxCand, grpLen, closer, slider, nil)
+}
+
+// ExtractCandidateFeatures returns float64 feature vectors for each candidate
+// shift in [minCand..maxCand], scaled directly from the exact quantized int32
+// production feature extractor (zero train/inference skew).
+func ExtractCandidateFeatures(
+	src []string,
+	windowStart, fileLen int,
+	minCand, maxCand, grpLen int,
+	closer *CloserModel,
+) [][NumSliderFeatures]float64 {
+	nCand := maxCand - minCand + 1
+	if nCand <= 0 {
+		return nil
+	}
+	sc := scratchPool.Get().(*sliderScratch)
+	defer func() {
+		clear(sc.meta)
+		scratchPool.Put(sc)
+	}()
+	qfeats := make([][NumSliderFeatures]int32, nCand)
+	scoreAndExtractCandidates(sc, len(src), windowStart, fileLen, nil, src, minCand, maxCand, grpLen, closer, nil, qfeats)
+	out := make([][NumSliderFeatures]float64, nCand)
+	inv := 1.0 / float64(FeatureScale)
+	for i := range nCand {
+		for f := range NumSliderFeatures {
+			out[i][f] = float64(qfeats[i][f]) * inv
+		}
+	}
+	return out
+}
+
+// ChooseBestShift selects the best shift in [minCand..maxCand] using the exact
+// production quantized int32 inference path (used by tests and offline eval).
+func ChooseBestShift(
+	src []string,
+	windowStart, fileLen int,
+	minCand, maxCand, grpLen int,
+	closer *CloserModel,
+	slider *SliderModel,
+) int {
+	if closer == nil {
+		closer = &defaultCloserModel
+	}
+	if slider == nil {
+		slider = &defaultSliderModel
+	}
+	if maxCand <= minCand {
+		return maxCand
+	}
+	sc := scratchPool.Get().(*sliderScratch)
+	defer func() {
+		clear(sc.meta)
+		scratchPool.Put(sc)
+	}()
+	return scoreAndExtractCandidates(sc, len(src), windowStart, fileLen, nil, src, minCand, maxCand, grpLen, closer, slider, nil)
 }
