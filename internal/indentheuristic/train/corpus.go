@@ -330,6 +330,185 @@ func loadExtraCloserFiles(cacheDir string, maxPerRepo int) []sourceFile {
 	return files
 }
 
+type filePair struct {
+	Repo string
+	Path string
+	Old  []byte
+	New  []byte
+}
+
+// loadCachedMultiRepoPairs reads up to maxPerRepo real modified (Old, New) file
+// pairs per cached bare repository.
+func loadCachedMultiRepoPairs(recs []sliderRecord, cacheDir string, maxPerRepo int) []filePair {
+	if maxPerRepo <= 0 {
+		maxPerRepo = 20
+	}
+	type pairRef struct {
+		repo, path, oldRef, newRef string
+	}
+	byRepo := map[string][]pairRef{}
+	seen := map[string]bool{}
+	for i := range recs {
+		r := &recs[i]
+		if r.OldRef == "" || r.NewRef == "" {
+			continue
+		}
+		key := r.Repo + "\x00" + r.OldRef + "\x00" + r.NewRef
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		byRepo[r.Repo] = append(byRepo[r.Repo], pairRef{r.Repo, r.Path, r.OldRef, r.NewRef})
+	}
+	repos := make([]string, 0, len(byRepo))
+	for repo := range byRepo {
+		repos = append(repos, repo)
+	}
+	sort.Strings(repos)
+
+	var pairs []filePair
+	for _, repo := range repos {
+		refs := byRepo[repo]
+		var chosen []pairRef
+		if len(refs) <= maxPerRepo {
+			chosen = refs
+		} else {
+			for k := range maxPerRepo {
+				chosen = append(chosen, refs[k*len(refs)/maxPerRepo])
+			}
+		}
+		specs := make([]string, 0, 2*len(chosen))
+		for _, pr := range chosen {
+			specs = append(specs, pr.oldRef, pr.newRef)
+		}
+		bareDir := filepath.Join(cacheDir, "repos", repo+".git")
+		blobs := batchReadLocalBlobs(bareDir, specs)
+		for _, pr := range chosen {
+			oldB, ok1 := blobs[pr.oldRef]
+			newB, ok2 := blobs[pr.newRef]
+			if !ok1 || !ok2 || len(oldB) == 0 || len(newB) == 0 || len(oldB) > 512<<10 || len(newB) > 512<<10 {
+				continue
+			}
+			pairs = append(pairs, filePair{Repo: repo, Path: pr.path, Old: oldB, New: newB})
+		}
+	}
+	return pairs
+}
+
+// loadExtraRepoPairs reads modified (Old, New) file pairs from supplementary
+// Explore-only bare git repositories under <cacheDir>/extra-repos/*.git when
+// present (zero network access; returns nil if extra-repos does not exist).
+func loadExtraRepoPairs(cacheDir string, maxPairsPerRepo int) []filePair {
+	extraDir := filepath.Join(cacheDir, "extra-repos")
+	entries, err := os.ReadDir(extraDir)
+	if err != nil {
+		return nil
+	}
+	if maxPairsPerRepo <= 0 {
+		maxPairsPerRepo = 200
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && strings.HasSuffix(e.Name(), ".git") {
+			names = append(names, strings.TrimSuffix(e.Name(), ".git"))
+		}
+	}
+	sort.Strings(names)
+
+	var pairs []filePair
+	for _, repo := range names {
+		if holdoutRepos[repo] {
+			continue
+		}
+		bareDir := filepath.Join(extraDir, repo+".git")
+		cmd := exec.Command("git", "--git-dir="+bareDir, "log", "--no-merges", "--raw", "--no-abbrev", "--no-renames",
+			"-n800", "--format=")
+		out, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		var extOK func(ext string) bool
+		switch {
+		case strings.Contains(repo, "html") || strings.HasPrefix(repo, "mdn-"):
+			extOK = func(ext string) bool { return ext == ".html" || ext == ".htm" }
+		case repo == "projectile" || repo == "flycheck" || repo == "cl-ppcre":
+			extOK = func(ext string) bool { return ext == ".el" || ext == ".lisp" || ext == ".cl" }
+		case repo == "flask":
+			extOK = func(ext string) bool { return ext == ".py" }
+		case repo == "rubocop":
+			extOK = func(ext string) bool { return ext == ".rb" }
+		}
+
+		type ref struct{ oldHash, newHash, path string }
+		var refs []ref
+		seen := map[string]bool{}
+		sc := bufio.NewScanner(bytes.NewReader(out))
+		sc.Buffer(make([]byte, 0, 256<<10), 4<<20)
+		for sc.Scan() {
+			line := sc.Text()
+			if !strings.HasPrefix(line, ":") {
+				continue
+			}
+			tab := strings.IndexByte(line, '\t')
+			if tab < 0 {
+				continue
+			}
+			meta := strings.Fields(line[1:tab])
+			if len(meta) < 5 || meta[4] != "M" {
+				continue
+			}
+			p := line[tab+1:]
+			if extOK != nil {
+				ext := strings.ToLower(filepath.Ext(filepath.Base(p)))
+				if !extOK(ext) {
+					continue
+				}
+			}
+			oldH, newH := meta[2], meta[3]
+			key := oldH + "\x00" + newH
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			refs = append(refs, ref{oldH, newH, p})
+		}
+		if len(refs) == 0 {
+			continue
+		}
+		target := maxPairsPerRepo * 3 / 2
+		var chosen []ref
+		if len(refs) <= target {
+			chosen = refs
+		} else {
+			for k := range target {
+				chosen = append(chosen, refs[k*len(refs)/target])
+			}
+		}
+		specs := make([]string, 0, 2*len(chosen))
+		for _, r := range chosen {
+			specs = append(specs, r.oldHash, r.newHash)
+		}
+		blobs := batchReadLocalBlobs(bareDir, specs)
+		added := 0
+		for _, r := range chosen {
+			oldB, ok1 := blobs[r.oldHash]
+			newB, ok2 := blobs[r.newHash]
+			if !ok1 || !ok2 || len(oldB) == 0 || len(newB) == 0 || len(oldB) > 256<<10 || len(newB) > 256<<10 {
+				continue
+			}
+			if isStrictGenerated(r.path, oldB) {
+				continue
+			}
+			pairs = append(pairs, filePair{Repo: repo, Path: r.path, Old: oldB, New: newB})
+			added++
+			if added >= maxPairsPerRepo {
+				break
+			}
+		}
+	}
+	return pairs
+}
+
 func batchReadLocalBlobs(bareRepoDir string, specs []string) map[string][]byte {
 	out := make(map[string][]byte, len(specs))
 	if len(specs) == 0 {

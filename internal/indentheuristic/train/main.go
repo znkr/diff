@@ -29,12 +29,15 @@ import (
 
 func main() {
 	var (
-		cacheDir   = flag.String("cache", "", "cache directory containing mhagger-sliders.jsonl.gz and repos/ (default: ~/.cache/znkr.io-diff/readability)")
-		outPath    = flag.String("out", "../model_gen.go", "output path for generated Go weights (empty to skip writing)")
-		reportJSON = flag.String("report-json", "", "optional path to write per-repo/per-family validation JSON (requires -eval)")
-		maxPerRepo = flag.Int("max-per-repo", 20, "max full source files per repo for AST Case-C harvesting")
-		extraRepos = flag.Bool("extra-repos", true, "include supplementary Explore-only Lisp/HTML repos from <cache>/extra-repos when present")
-		doEval     = flag.Bool("eval", false, "run Blind Holdout, LORO-29, and Strict-OOS Ext-LOLFO-4 validation before training final weights")
+		cacheDir            = flag.String("cache", "", "cache directory containing mhagger-sliders.jsonl.gz and repos/ (default: ~/.cache/znkr.io-diff/readability)")
+		outPath             = flag.String("out", "../model_gen.go", "output path for generated Go weights (empty to skip writing)")
+		reportJSON          = flag.String("report-json", "", "optional path to write per-repo/per-family validation JSON (requires -eval or -headings)")
+		maxPerRepo          = flag.Int("max-per-repo", 20, "max full source files per repo for AST Case-C harvesting / Holdout evaluation")
+		trainMaxPerRepo     = flag.Int("train-max-per-repo", 1000, "max Explore source file pairs per repo for heading classifier training")
+		trainMaxHunksPerRep = flag.Int("train-max-hunks-per-repo", 300, "max Explore training hunks per repo for balanced heading training (0 disables capping)")
+		extraRepos          = flag.Bool("extra-repos", true, "include supplementary Explore-only repos from <cache>/extra-repos when present")
+		doEval              = flag.Bool("eval", false, "run Blind Holdout, LORO-29, and Strict-OOS Ext-LOLFO-4 validation before training final weights")
+		doHeadings          = flag.Bool("headings", false, "run diff heading prototype benchmark vs Git xdiff & xfuncname and exit")
 	)
 	flag.Parse()
 
@@ -52,6 +55,10 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "load slider cache %s: %v\n", sliderPath, err)
 		os.Exit(1)
+	}
+	if *doHeadings {
+		runHeadingBenchmark(os.Stdout, recs, dir, *maxPerRepo, *trainMaxPerRepo, *trainMaxHunksPerRep, *extraRepos, *reportJSON)
+		return
 	}
 	files := loadCachedMultiRepoFiles(recs, dir, *maxPerRepo)
 	if *extraRepos {
