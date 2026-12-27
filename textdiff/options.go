@@ -26,7 +26,7 @@ import (
 // of supported options.
 //
 // [options defined in the diff package]: https://pkg.go.dev/znkr.io/diff#Option
-type Option = config.Option
+type Option = config.DiffOption
 
 // IndentHeuristic applies a heuristic to make diffs easier to read by improving
 // the placement of edit boundaries.
@@ -35,7 +35,7 @@ type Option = config.Option
 // indentation patterns, making the resulting diff more readable for humans. The
 // heuristic is particularly effective with code and structured text.
 func IndentHeuristic() Option {
-	return func(cfg *config.Config) config.Flag {
+	return func(cfg *config.Diff) config.DiffFlag {
 		cfg.IndentHeuristic = true
 		return config.IndentHeuristic
 	}
@@ -62,7 +62,7 @@ func IndentHeuristic() Option {
 //
 // The output matches git's with core.quotePath set to false.
 func UnifiedHeader(x, y string) Option {
-	return func(c *config.Config) config.Flag {
+	return func(c *config.Diff) config.DiffFlag {
 		if c.Unified == nil {
 			c.Unified = new(config.Unified)
 		}
@@ -83,7 +83,7 @@ func UnifiedHeader(x, y string) Option {
 //
 // [github.com/mattn/go-isatty]: https://pkg.go.dev/github.com/mattn/go-isatty
 func TerminalColors(opts ...color.Option) Option {
-	return func(c *config.Config) config.Flag {
+	return func(c *config.Diff) config.DiffFlag {
 		if c.Unified == nil {
 			c.Unified = new(config.Unified)
 		}

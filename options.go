@@ -17,7 +17,7 @@ package diff
 import "znkr.io/diff/internal/config"
 
 // Option configures the behavior of comparison functions.
-type Option = config.Option
+type Option = config.DiffOption
 
 // Context sets the number of unchanged elements to include around each hunk.
 // The default is 3.
@@ -28,7 +28,7 @@ type Option = config.Option
 //
 // Only supported by functions that return hunks.
 func Context(n int) Option {
-	return func(cfg *config.Config) config.Flag {
+	return func(cfg *config.Diff) config.DiffFlag {
 		cfg.Context = max(0, n)
 		return config.Context
 	}
@@ -45,7 +45,7 @@ func Context(n int) Option {
 // Performance impact: Changes time complexity from O(N^1.5 log N) to O(ND)
 // where N = len(x) + len(y) and D is the number of differences.
 func Minimal() Option {
-	return func(cfg *config.Config) config.Flag {
+	return func(cfg *config.Diff) config.DiffFlag {
 		cfg.Mode = config.ModeMinimal
 		return config.Minimal
 	}
@@ -65,7 +65,7 @@ func Minimal() Option {
 //
 // Performance impact: This option changes the complexity to O(N log N).
 func Fast() Option {
-	return func(cfg *config.Config) config.Flag {
+	return func(cfg *config.Diff) config.DiffFlag {
 		cfg.Mode = config.ModeFast
 		return config.Fast
 	}

@@ -74,7 +74,7 @@ func TestAppendHunks(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := AppendHunks(nil, fromBools(tt.rx), fromBools(tt.ry), config.Config{Context: tt.context})
+			got := AppendHunks(nil, fromBools(tt.rx), fromBools(tt.ry), config.Diff{Context: tt.context})
 			if diff := cmp.Diff(tt.wantHunks, got); diff != "" {
 				t.Errorf("AppendHunks(...) result are different [-want,+got]:\n%s", diff)
 			}

@@ -27,7 +27,7 @@ type Hunk struct {
 
 // AppendHunks appends the hunks of the result vectors rx and ry to dst and
 // returns the result.
-func AppendHunks(dst []Hunk, rx, ry Vec, cfg config.Config) []Hunk {
+func AppendHunks(dst []Hunk, rx, ry Vec, cfg config.Diff) []Hunk {
 	context := cfg.Context
 	s, t := 0, 0     // current index into x, y
 	s0, t0 := -1, -1 // start of the current hunk

@@ -23,72 +23,72 @@ import (
 	"znkr.io/diff/textdiff"
 )
 
-func TestFromOptions(t *testing.T) {
+func TestFromDiffOptions(t *testing.T) {
 	tests := []struct {
 		name string
-		opts []config.Option
-		want config.Config
+		opts []config.DiffOption
+		want config.Diff
 	}{
 		{
 			name: "default",
 			opts: nil,
-			want: config.Default,
+			want: config.DefaultDiff,
 		},
 		{
 			name: "context",
-			opts: []config.Option{
+			opts: []config.DiffOption{
 				diff.Context(5),
 			},
-			want: config.Config{
+			want: config.Diff{
 				Context:         5,
-				Mode:            config.Default.Mode,
-				IndentHeuristic: config.Default.IndentHeuristic,
+				Mode:            config.DefaultDiff.Mode,
+				IndentHeuristic: config.DefaultDiff.IndentHeuristic,
 			},
 		},
 		{
 			name: "minimal",
-			opts: []config.Option{
+			opts: []config.DiffOption{
 				diff.Minimal(),
 			},
-			want: config.Config{
-				Context:         config.Default.Context,
+			want: config.Diff{
+				Context:         config.DefaultDiff.Context,
 				Mode:            config.ModeMinimal,
-				IndentHeuristic: config.Default.IndentHeuristic,
+				IndentHeuristic: config.DefaultDiff.IndentHeuristic,
 			},
 		},
 		{
 			name: "minimal-context",
-			opts: []config.Option{
+			opts: []config.DiffOption{
 				diff.Minimal(),
 				diff.Context(5),
 			},
-			want: config.Config{
+			want: config.Diff{
 				Context:         5,
 				Mode:            config.ModeMinimal,
-				IndentHeuristic: config.Default.IndentHeuristic,
+				IndentHeuristic: config.DefaultDiff.IndentHeuristic,
 			},
 		},
 		{
 			name: "context-override",
-			opts: []config.Option{
+			opts: []config.DiffOption{
 				diff.Context(5),
 				diff.Minimal(),
 				diff.Context(1),
 			},
-			want: config.Config{
+			want: config.Diff{
 				Context:         1,
 				Mode:            config.ModeMinimal,
-				IndentHeuristic: config.Default.IndentHeuristic,
+				IndentHeuristic: config.DefaultDiff.IndentHeuristic,
 			},
 		},
 		{
 			name: "everything",
-			opts: []config.Option{
+			opts: []config.DiffOption{
 				diff.Context(5),
 				diff.Minimal(),
 				textdiff.IndentHeuristic(),
 			},
-			want: config.Config{
+			want: config.Diff{
 				Context:         5,
 				Mode:            config.ModeMinimal,
 				IndentHeuristic: true,
@@ -98,9 +98,9 @@ func TestFromOptions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := config.FromOptions(tt.opts, config.Context|config.Minimal|config.IndentHeuristic)
+			got := config.FromDiffOptions(tt.opts, config.Context|config.Minimal|config.IndentHeuristic)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("FromOptions(...) result are different [-want,+got]:\n%s", diff)
+				t.Errorf("FromDiffOptions(...) result are different [-want,+got]:\n%s", diff)
 			}
 		})
 	}

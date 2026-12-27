@@ -1257,7 +1257,7 @@ type test struct {
 
 type subtest struct {
 	name    string
-	opts    []config.Option
+	opts    []config.DiffOption
 	pragmas []byte
 	want    []byte
 }
@@ -1322,7 +1322,7 @@ func parseTests(t testing.TB) []test {
 							// The inline function definition is necessary,
 							// because the anchoring heuristic is not exported
 							// as an option.
-							st.opts = append(st.opts, func(cfg *config.Config) config.Flag {
+							st.opts = append(st.opts, func(cfg *config.Diff) config.DiffFlag {
 								cfg.ForceAnchoringHeuristic = true
 								return 0
 							})

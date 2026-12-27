@@ -82,13 +82,13 @@ type Hunk[T string | []byte] struct {
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func Hunks[T string | []byte](x, y T, opts ...Option) []Hunk[T] {
-	cfg := config.FromOptions(opts, config.Context|config.Minimal|config.Fast|config.IndentHeuristic)
+	cfg := config.FromDiffOptions(opts, config.Context|config.Minimal|config.Fast|config.IndentHeuristic)
 	d := diffLines(x, y, cfg)
 	defer d.release()
 	return hunks(&d, cfg)
 }
 
-func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
+func hunks[T string | []byte](d *lineDiff[T], cfg config.Diff) []Hunk[T] {
 	rx, ry := d.rx, d.ry
 	var buf [16]rvecs.Hunk
 	hs := rvecs.AppendHunks(buf[:0], rx, ry, cfg)
@@ -158,7 +158,7 @@ func hunks[T string | []byte](d *lineDiff[T], cfg config.Config) []Hunk[T] {
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func Edits[T string | []byte](x, y T, opts ...Option) []Edit[T] {
-	cfg := config.FromOptions(opts, config.Minimal|config.Fast|config.IndentHeuristic)
+	cfg := config.FromDiffOptions(opts, config.Minimal|config.Fast|config.IndentHeuristic)
 	d := diffLines(x, y, cfg)
 	defer d.release()
 	return edits(&d)
@@ -292,7 +292,7 @@ func formatUnified[T string | []byte](dst []byte, w io.Writer, x, y T, opts []Op
 		flushAt = flushSize
 	}
 
-	cfg := config.FromOptions(opts, config.Context|config.Minimal|config.Fast|config.IndentHeuristic|config.TerminalColors|config.UnifiedHeader)
+	cfg := config.FromDiffOptions(opts, config.Context|config.Minimal|config.Fast|config.IndentHeuristic|config.TerminalColors|config.UnifiedHeader)
 
 	d := diffLines(x, y, cfg)
 	defer d.release()
@@ -582,7 +582,7 @@ type lineDiff[T string | []byte] struct {
 
 // diffLines returns the diff of the lines of x and y. Call [lineDiff.release]
 // when it's no longer needed.
-func diffLines[T string | []byte](x, y T, cfg config.Config) lineDiff[T] {
+func diffLines[T string | []byte](x, y T, cfg config.Diff) lineDiff[T] {
 	d := lineDiff[T]{xin: x, yin: y}
 	var prefix, suffix int
 	d.x, d.y, prefix, suffix = lines.SplitPair(x, y)

@@ -69,7 +69,7 @@ type Hunk[T any] struct {
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func Hunks[T comparable](x, y []T, opts ...Option) []Hunk[T] {
-	cfg := config.FromOptions(opts, config.Context|config.Minimal|config.Fast)
+	cfg := config.FromDiffOptions(opts, config.Context|config.Minimal|config.Fast)
 	rx, ry := impl.Diff(x, y, cfg)
 	defer rvecs.Release(rx, ry)
 	return hunks(x, y, rx, ry, cfg)
@@ -94,7 +94,7 @@ func Hunks[T comparable](x, y []T, opts ...Option) []Hunk[T] {
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func HunksFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Hunk[T] {
-	cfg := config.FromOptions(opts, config.Context|config.Minimal)
+	cfg := config.FromDiffOptions(opts, config.Context|config.Minimal)
 	rx, ry := impl.DiffFunc(x, y, eq, cfg)
 	defer rvecs.Release(rx, ry)
 	return hunks(x, y, rx, ry, cfg)
@@ -120,13 +120,13 @@ func HunksFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Hunk[T] 
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func HunksHash[T any](x, y []T, h maphash.Hasher[T], opts ...Option) []Hunk[T] {
-	cfg := config.FromOptions(opts, config.Context|config.Minimal|config.Fast)
+	cfg := config.FromDiffOptions(opts, config.Context|config.Minimal|config.Fast)
 	rx, ry := impl.DiffHash(x, y, h, cfg)
 	defer rvecs.Release(rx, ry)
 	return hunks(x, y, rx, ry, cfg)
 }
 
-func hunks[T any](x, y []T, rx, ry rvecs.Vec, cfg config.Config) []Hunk[T] {
+func hunks[T any](x, y []T, rx, ry rvecs.Vec, cfg config.Diff) []Hunk[T] {
 	var buf [16]rvecs.Hunk
 	hs := rvecs.AppendHunks(buf[:0], rx, ry, cfg)
 	if len(hs) == 0 {
@@ -195,7 +195,7 @@ func hunks[T any](x, y []T, rx, ry rvecs.Vec, cfg config.Config) []Hunk[T] {
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func Edits[T comparable](x, y []T, opts ...Option) []Edit[T] {
-	cfg := config.FromOptions(opts, config.Minimal|config.Fast)
+	cfg := config.FromDiffOptions(opts, config.Minimal|config.Fast)
 	rx, ry := impl.Diff(x, y, cfg)
 	defer rvecs.Release(rx, ry)
 	return edits(x, y, rx, ry)
@@ -216,7 +216,7 @@ func Edits[T comparable](x, y []T, opts ...Option) []Edit[T] {
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func EditsFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Edit[T] {
-	cfg := config.FromOptions(opts, config.Minimal)
+	cfg := config.FromDiffOptions(opts, config.Minimal)
 	rx, ry := impl.DiffFunc(x, y, eq, cfg)
 	defer rvecs.Release(rx, ry)
 	return edits(x, y, rx, ry)
@@ -238,7 +238,7 @@ func EditsFunc[T any](x, y []T, eq func(a, b T) bool, opts ...Option) []Edit[T] 
 // Important: The output is not guaranteed to be stable and may change with
 // minor version upgrades. DO NOT rely on the output being stable.
 func EditsHash[T any](x, y []T, h maphash.Hasher[T], opts ...Option) []Edit[T] {
-	cfg := config.FromOptions(opts, config.Minimal|config.Fast)
+	cfg := config.FromDiffOptions(opts, config.Minimal|config.Fast)
 	rx, ry := impl.DiffHash(x, y, h, cfg)
 	defer rvecs.Release(rx, ry)
 	return edits(x, y, rx, ry)

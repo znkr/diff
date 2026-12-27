@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package config provides shared configuration mechanisms for packages this
+// Package config provides shared configuration mechanisms for packages in this
 // module.
 //
-// This package is an implementation detail, the configuration surface for users
-// is provided via diff.Option.
+// This package is an implementation detail; the configuration surface for users
+// is provided via diff.Option and diff.ApplyOption.
 package config
 
 // Mode describes the mode of the diff algorithm.
@@ -35,9 +35,9 @@ const (
 	ModeFast
 )
 
-// Config collects all configurable parameters for comparison functions in this
+// Diff collects all configurable parameters for comparison functions in this
 // module.
-type Config struct {
+type Diff struct {
 	// Context is the number of matches to include as a prefix and postfix for
 	// hunks returned.
 	Context int
@@ -45,14 +45,14 @@ type Config struct {
 	// Diff algorithm mode.
 	Mode Mode
 
-	// If set, textdiff will apply ident heuristics.
+	// If set, textdiff will apply indent heuristics.
 	IndentHeuristic bool
 
 	// Unified diff output configuration.
 	Unified *Unified
 
 	// If set, internal/myers will always use the anchoring heuristic. This
-	// configuration is not exposed via an option API, it's main use is for
+	// configuration is not exposed via an option API; its main use is for
 	// testing.
 	ForceAnchoringHeuristic bool
 }
@@ -79,20 +79,19 @@ type ColorConfig struct {
 	Match, Delete, Insert string
 }
 
-// Default is the default configuration.
-var Default = Config{
+// DefaultDiff is the default diff configuration.
+var DefaultDiff = Diff{
 	Context:                 3,
 	Mode:                    ModeDefault,
 	IndentHeuristic:         false,
 	ForceAnchoringHeuristic: false,
 }
 
-// Flag describes a single config entry. This is used to detect if
-// configurations are being set that are not
-type Flag int
+// DiffFlag describes a single diff config entry.
+type DiffFlag int
 
 const (
-	Context Flag = 1 << iota
+	Context DiffFlag = 1 << iota
 	Minimal
 	Fast
 	IndentHeuristic
@@ -100,12 +99,12 @@ const (
 	UnifiedHeader
 )
 
-// Option is the mechanism used to expose the configuration to users.
-type Option func(*Config) Flag
+// DiffOption is the mechanism used to expose diff configuration to users.
+type DiffOption func(*Diff) DiffFlag
 
-// FromOptions creates a configuration from a set of options.
-func FromOptions(opts []Option, allowed Flag) Config {
-	cfg := Default
+// FromDiffOptions creates a Diff configuration from a set of options.
+func FromDiffOptions(opts []DiffOption, allowed DiffFlag) Diff {
+	cfg := DefaultDiff
 	for _, opt := range opts {
 		flag := opt(&cfg)
 		if flag & ^allowed != 0 {
@@ -118,7 +117,7 @@ func FromOptions(opts []Option, allowed Flag) Config {
 	return cfg
 }
 
-func printFlag(flag Flag) string {
+func printFlag(flag DiffFlag) string {
 	switch flag {
 	case Context:
 		return "diff.Context"

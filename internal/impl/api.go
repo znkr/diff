@@ -25,7 +25,7 @@ import (
 
 // Diff compares the contents of x and y and returns the changes necessary to
 // convert from one to the other.
-func Diff[T comparable](x, y []T, cfg config.Config) (rx, ry rvecs.Vec) {
+func Diff[T comparable](x, y []T, cfg config.Diff) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
 
 	smin, smax, tmin, tmax := findChangeBounds(x, y)
@@ -46,7 +46,7 @@ func Diff[T comparable](x, y []T, cfg config.Config) (rx, ry rvecs.Vec) {
 // convert from one to the other. prefix and suffix are the number of lines in
 // the longest common prefix and suffix of x and y, as returned by
 // [lines.SplitPair]; DiffLines doesn't compare them.
-func DiffLines(x, y *lines.Lines, prefix, suffix int, cfg config.Config) (rx, ry rvecs.Vec) {
+func DiffLines(x, y *lines.Lines, prefix, suffix int, cfg config.Diff) (rx, ry rvecs.Vec) {
 	n, m := x.Len(), y.Len()
 	rx, ry = rvecs.Make(n, m)
 
@@ -63,7 +63,7 @@ func DiffLines(x, y *lines.Lines, prefix, suffix int, cfg config.Config) (rx, ry
 
 // run computes the diff of the preprocessed inputs in p in the mode given by
 // cfg and records the result in rx and ry.
-func run(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
+func run(rx, ry rvecs.Vec, p *preprocessed, cfg config.Diff) {
 	switch cfg.Mode {
 	case config.ModeMinimal:
 		diffMinimal(rx, ry, p.x0, p.y0, p.xidx, p.yidx)
@@ -84,7 +84,7 @@ func run(rx, ry rvecs.Vec, p *preprocessed, cfg config.Config) {
 //
 // Note that this function has generally worse performance than [Diff] for diffs
 // with many changes.
-func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry rvecs.Vec) {
+func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Diff) (rx, ry rvecs.Vec) {
 	var m myers[T]
 	m.rx, m.ry = rvecs.Make(len(x), len(y))
 	// init strips the common prefix and suffix, and compare handles an empty x
@@ -97,7 +97,7 @@ func DiffFunc[T any](x, y []T, eq func(a, b T) bool, cfg config.Config) (rx, ry 
 
 // DiffHash compares the contents of x and y with h and returns the changes
 // necessary to convert from one to the other.
-func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Config) (rx, ry rvecs.Vec) {
+func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Diff) (rx, ry rvecs.Vec) {
 	rx, ry = rvecs.Make(len(x), len(y))
 
 	smin, smax, tmin, tmax := findChangeBoundsHash(x, y, h)

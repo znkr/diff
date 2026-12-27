@@ -31,7 +31,7 @@ import (
 func TestDiff(t *testing.T) {
 	tests := []struct {
 		name string
-		skip func(cfg config.Config) bool
+		skip func(cfg config.Diff) bool
 		x, y []string
 		want string
 	}{
@@ -61,7 +61,7 @@ func TestDiff(t *testing.T) {
 		},
 		{
 			name: "ABCABBA_to_CBABAC",
-			skip: func(cfg config.Config) bool {
+			skip: func(cfg config.Diff) bool {
 				return cfg.Mode == config.ModeFast
 			},
 			x:    strings.Split("ABCABBA", ""),
@@ -70,7 +70,7 @@ func TestDiff(t *testing.T) {
 		},
 		{
 			name: "ABCABBA_to_CBABAC",
-			skip: func(cfg config.Config) bool {
+			skip: func(cfg config.Diff) bool {
 				return cfg.Mode != config.ModeFast
 			},
 			x:    strings.Split("ABCABBA", ""),
@@ -100,7 +100,7 @@ func TestDiff(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Run("diff", func(t *testing.T) {
-				cfg := config.Default
+				cfg := config.DefaultDiff
 				if tt.skip != nil && tt.skip(cfg) {
 					return
 				}
@@ -112,7 +112,7 @@ func TestDiff(t *testing.T) {
 			})
 
 			t.Run("diff_with_anchoring", func(t *testing.T) {
-				cfg := config.Default
+				cfg := config.DefaultDiff
 				cfg.ForceAnchoringHeuristic = true
 				if tt.skip != nil && tt.skip(cfg) {
 					return
@@ -125,7 +125,7 @@ func TestDiff(t *testing.T) {
 			})
 
 			t.Run("diff_fast", func(t *testing.T) {
-				cfg := config.Default
+				cfg := config.DefaultDiff
 				cfg.Mode = config.ModeFast
 				if tt.skip != nil && tt.skip(cfg) {
 					return
@@ -138,7 +138,7 @@ func TestDiff(t *testing.T) {
 			})
 
 			t.Run("diff_func", func(t *testing.T) {
-				cfg := config.Default
+				cfg := config.DefaultDiff
 				if tt.skip != nil && tt.skip(cfg) {
 					return
 				}
@@ -211,7 +211,7 @@ func TestDiffLinesPrefixSuffix(t *testing.T) {
 		}
 		x := lines.Split(text(slices.Concat(fill(npre, "x"), xmid, fill(nsuf, "x"))))
 		y := lines.Split(text(slices.Concat(fill(npre, "y"), ymid, fill(nsuf, "y"))))
-		for _, cfg := range []config.Config{
+		for _, cfg := range []config.Diff{
 			{Mode: config.ModeMinimal},
 			{Mode: config.ModeDefault},
 			{Mode: config.ModeDefault, ForceAnchoringHeuristic: true},
@@ -244,7 +244,7 @@ func TestDiffLinesMatchesDiff(t *testing.T) {
 		xl, yl := gen(rng.IntN(200), alpha), gen(rng.IntN(200), alpha)
 		x, y, prefix, suffix := lines.SplitPair(text(xl), text(yl))
 		xb, yb, _, _ := lines.SplitPair([]byte(text(xl)), []byte(text(yl)))
-		for _, cfg := range []config.Config{
+		for _, cfg := range []config.Diff{
 			{Mode: config.ModeMinimal},
 			{Mode: config.ModeDefault},
 			{Mode: config.ModeDefault, ForceAnchoringHeuristic: true},
@@ -291,7 +291,7 @@ func fill(n int, s string) []string {
 func checkDiffMatchesDiffFunc[T comparable](t *testing.T, x, y []T) {
 	t.Helper()
 	eq := func(a, b T) bool { return a == b }
-	for _, cfg := range []config.Config{
+	for _, cfg := range []config.Diff{
 		{Mode: config.ModeMinimal},
 		{Mode: config.ModeDefault},
 		{Mode: config.ModeDefault, ForceAnchoringHeuristic: true},
@@ -323,7 +323,7 @@ func TestDiffMinimal(t *testing.T) {
 	// aren't part of a longest common subsequence.
 	rng := rand.New(rand.NewPCG(9, 10))
 	eq := func(a, b int) bool { return a == b }
-	cfg := config.Config{Mode: config.ModeMinimal}
+	cfg := config.Diff{Mode: config.ModeMinimal}
 	for range 5000 {
 		alphabet := 2 + rng.IntN(4)
 		gen := func() []int {
