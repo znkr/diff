@@ -37,7 +37,7 @@ func Diff[T comparable](x, y []T, cfg config.Diff) (rx, ry rvecs.Vec) {
 	// IDs instead of Ts. This is only possible for comparable types, because
 	// assigning IDs hashes and compares Ts.
 	p := preprocess(rx, ry, smin, smax, tmin, tmax, x, y)
-	run(rx, ry, &p, cfg)
+	diffInt(rx, ry, &p, cfg)
 	p.release()
 	return rx, ry
 }
@@ -56,7 +56,7 @@ func DiffLines(x, y *lines.Lines, prefix, suffix int, cfg config.Diff) (rx, ry r
 	}
 
 	p := preprocessLines(rx, ry, smin, smax, tmin, tmax, x, y)
-	run(rx, ry, &p, cfg)
+	diffInt(rx, ry, &p, cfg)
 	p.release()
 	return rx, ry
 }
@@ -86,39 +86,41 @@ func DiffHash[T any](x, y []T, h maphash.Hasher[T], cfg config.Diff) (rx, ry rve
 	}
 
 	p := preprocessHash(rx, ry, smin, smax, tmin, tmax, x, y, h)
-	run(rx, ry, &p, cfg)
+	diffInt(rx, ry, &p, cfg)
 	p.release()
 	return rx, ry
 }
 
-// run computes the diff of the preprocessed inputs in p in the mode given by
+// diffInt computes the diff of the preprocessed inputs in p in the mode given by
 // cfg and records the result in rx and ry.
-func run(rx, ry rvecs.Vec, p *preprocessed, cfg config.Diff) {
+func diffInt(rx, ry rvecs.Vec, p *preprocessed, cfg config.Diff) {
+	smin, smax, tmin, tmax := trimBounds(p.x0, p.y0, 0, len(p.x0), 0, len(p.y0))
+	if markTrivialIndexed(rx, ry, p.xidx, p.yidx, smin, smax, tmin, tmax) {
+		return
+	}
 	switch cfg.Mode {
 	case config.ModeMinimal:
-		diffMinimal(rx, ry, p.x0, p.y0, p.xidx, p.yidx)
+		diffMinimal(rx, ry, smin, smax, tmin, tmax, p.x0, p.y0, p.xidx, p.yidx)
 
 	case config.ModeDefault:
-		diffDefault(rx, ry, p.x0, p.y0, p.xidx, p.yidx, p.counts, p.nanchors, cfg.ForceAnchoringHeuristic)
+		diffDefault(rx, ry, smin, smax, tmin, tmax, p.x0, p.y0, p.xidx, p.yidx, p.counts, p.nanchors, cfg.ForceAnchoringHeuristic)
 
 	case config.ModeFast:
-		diffFast(rx, ry, p.x0, p.y0, p.xidx, p.yidx, p.counts, p.nanchors)
+		diffFast(rx, ry, smin, smax, tmin, tmax, p.x0, p.y0, p.xidx, p.yidx, p.counts, p.nanchors)
 
 	default:
 		panic(fmt.Sprintf("unknown mode: %v", cfg.Mode))
 	}
 }
 
-func diffMinimal(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int) {
-	smin0, smax0, tmin0, tmax0 := trimBounds(x0, y0, 0, len(x0), 0, len(y0))
+func diffMinimal(rx, ry rvecs.Vec, smin0, smax0, tmin0, tmax0 int, x0, y0 []int, xidx, yidx []int) {
 	var s solverInt
 	s.init(x0, y0, xidx, yidx, rx, ry, (smax0-smin0)+(tmax0-tmin0))
 	s.solveTrimmed(smin0, smax0, tmin0, tmax0, true)
 	s.release()
 }
 
-func diffDefault(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int, counts []int, nanchors int, forceAnchoring bool) {
-	smin0, smax0, tmin0, tmax0 := trimBounds(x0, y0, 0, len(x0), 0, len(y0))
+func diffDefault(rx, ry rvecs.Vec, smin0, smax0, tmin0, tmax0 int, x0, y0 []int, xidx, yidx []int, counts []int, nanchors int, forceAnchoring bool) {
 	totalDiag := (smax0 - smin0) + (tmax0 - tmin0)
 	var s solverInt
 	s.init(x0, y0, xidx, yidx, rx, ry, totalDiag)
@@ -162,9 +164,8 @@ func diffDefault(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int, counts []int,
 	}
 }
 
-func diffFast(rx, ry rvecs.Vec, x0, y0 []int, xidx, yidx []int, counts []int, nanchors int) {
+func diffFast(rx, ry rvecs.Vec, smin0, smax0, tmin0, tmax0 int, x0, y0 []int, xidx, yidx []int, counts []int, nanchors int) {
 	// Fast mode uses patience diff.
-	smin0, smax0, tmin0, tmax0 := trimBounds(x0, y0, 0, len(x0), 0, len(y0))
 	segments := segments(smin0, smax0, tmin0, tmax0, nanchors, counts, x0, y0)
 	done := segments[0]
 	for _, anchor := range segments[1:] {
